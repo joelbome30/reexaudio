@@ -121,7 +121,10 @@ async fn endpoint(
         )
             .into_response();
     }
-    if !matches!(endpoint.as_str(), "listen" | "microphone" | "send" | "send-stereo") {
+    if !matches!(
+        endpoint.as_str(),
+        "listen" | "microphone" | "send" | "send-stereo"
+    ) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Ok(ws) = ws else {
@@ -205,12 +208,20 @@ async fn stream(
 ) -> Result<()> {
     let (capture, playback, chunk_size) = profile.audio();
     let listening = matches!(direction, "listen" | "microphone");
-    let channels = if matches!(direction, "listen" | "send-stereo") { 2 } else { 1 };
+    let channels = if matches!(direction, "listen" | "send-stereo") {
+        2
+    } else {
+        1
+    };
     let mut cmd = Command::new(program);
     cmd.args(["--format=s16le", "--rate=48000", "--raw"]);
     if listening {
         cmd.args([
-            if direction == "microphone" { "--device=@DEFAULT_SOURCE@" } else { "--device=redmi_phone.monitor" },
+            if direction == "microphone" {
+                "--device=@DEFAULT_SOURCE@"
+            } else {
+                "--device=redmi_phone.monitor"
+            },
             &format!("--channels={channels}"),
             &format!("--latency-msec={capture}"),
         ])
@@ -233,7 +244,14 @@ async fn stream(
         .context("No se pudo abrir el audio")?;
     let mut input = child.stdin.take();
     let mut output = child.stdout.take();
-    let mut buffer = vec![0; if direction == "microphone" { chunk_size / 2 } else { chunk_size }];
+    let mut buffer = vec![
+        0;
+        if direction == "microphone" {
+            chunk_size / 2
+        } else {
+            chunk_size
+        }
+    ];
     let mut filled = 0;
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
@@ -353,7 +371,11 @@ async fn stream_windows(
         Some(crate::audio_windows::Playback::start(sink)?)
     };
     let (_, _, base_chunk_size) = profile.audio();
-    let chunk_size = if direction == "microphone" { base_chunk_size / 2 } else { base_chunk_size };
+    let chunk_size = if direction == "microphone" {
+        base_chunk_size / 2
+    } else {
+        base_chunk_size
+    };
     let mut pending = Vec::with_capacity(chunk_size * 2);
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();

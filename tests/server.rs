@@ -269,14 +269,15 @@ async fn pc_microphone_stream_is_mono_and_uses_default_input() {
 #[tokio::test]
 async fn pc_stereo_stream_reaches_selected_speakers() {
     let (dir, server, address, task) = fixture().await;
-    let (mut socket, _) = connect_async(format!(
-        "ws://{address}/{}/send-stereo",
-        server.state.token
-    ))
-    .await
-    .unwrap();
+    let (mut socket, _) =
+        connect_async(format!("ws://{address}/{}/send-stereo", server.state.token))
+            .await
+            .unwrap();
     let pcm = vec![1, 2, 3, 4, 5, 6, 7, 8];
-    socket.send(Message::Binary(pcm.clone().into())).await.unwrap();
+    socket
+        .send(Message::Binary(pcm.clone().into()))
+        .await
+        .unwrap();
     assert_eq!(wait_file(&dir.path().join("received.pcm")).await, pcm);
     let args = String::from_utf8(wait_file(&dir.path().join("playback.args")).await).unwrap();
     assert!(args.contains("--device=physical-test"));

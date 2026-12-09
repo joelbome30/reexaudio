@@ -9,7 +9,10 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
 #[cfg(target_os = "linux")]
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, process::{Child, ChildStdin, ChildStdout, Command}};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{Child, ChildStdin, ChildStdout, Command},
+};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const PEER_TIMEOUT: Duration = Duration::from_secs(35);
@@ -70,7 +73,9 @@ pub async fn run(base: &str, mode: Mode, profile: Profile) -> Result<()> {
 async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> Result<()> {
     let route = endpoint(Mode::Receive(source));
     let url = peer_url(base, route, profile)?;
-    let (mut socket, _) = connect_async(&url).await.context("No se pudo conectar al otro PC")?;
+    let (mut socket, _) = connect_async(&url)
+        .await
+        .context("No se pudo conectar al otro PC")?;
     let channels = if source == Source::Desktop { 2 } else { 1 };
     let mut playback = LocalPlayback::open(output, channels, profile).await?;
     let mut heartbeat = interval(Duration::from_secs(10));
@@ -100,7 +105,9 @@ async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> 
 async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
     let route = endpoint(Mode::Send(source));
     let url = peer_url(base, route, profile)?;
-    let (mut socket, _) = connect_async(&url).await.context("No se pudo conectar al otro PC")?;
+    let (mut socket, _) = connect_async(&url)
+        .await
+        .context("No se pudo conectar al otro PC")?;
     let mut capture = LocalCapture::open(source, profile).await?;
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
@@ -149,11 +156,18 @@ impl LocalCapture {
             .spawn()
             .context("No se pudo abrir la captura local")?;
         let stdout = child.stdout.take().context("No se abrió la captura")?;
-        Ok(Self { _child: child, stdout, chunk: vec![0; chunk] })
+        Ok(Self {
+            _child: child,
+            stdout,
+            chunk: vec![0; chunk],
+        })
     }
 
     async fn read(&mut self) -> Result<Vec<u8>> {
-        self.stdout.read_exact(&mut self.chunk).await.context("La captura local terminó")?;
+        self.stdout
+            .read_exact(&mut self.chunk)
+            .await
+            .context("La captura local terminó")?;
         Ok(self.chunk.clone())
     }
 }
@@ -199,11 +213,16 @@ impl LocalPlayback {
             .spawn()
             .context("No se pudo abrir el altavoz local")?;
         let stdin = child.stdin.take().context("No se abrió la salida")?;
-        Ok(Self { _child: child, stdin })
+        Ok(Self {
+            _child: child,
+            stdin,
+        })
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        timeout(WRITE_TIMEOUT, self.stdin.write_all(bytes)).await.context("El altavoz local no responde")??;
+        timeout(WRITE_TIMEOUT, self.stdin.write_all(bytes))
+            .await
+            .context("El altavoz local no responde")??;
         Ok(())
     }
 }
@@ -217,11 +236,18 @@ struct LocalPlayback {
 #[cfg(windows)]
 impl LocalPlayback {
     async fn open(output: &str, channels: usize, _profile: Profile) -> Result<Self> {
-        Ok(Self { device: crate::audio_windows::Playback::start(output)?, channels })
+        Ok(Self {
+            device: crate::audio_windows::Playback::start(output)?,
+            channels,
+        })
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        if self.channels == 2 { self.device.enqueue_stereo(bytes) } else { self.device.enqueue(bytes) }
+        if self.channels == 2 {
+            self.device.enqueue_stereo(bytes)
+        } else {
+            self.device.enqueue(bytes)
+        }
     }
 }
 
@@ -239,7 +265,10 @@ mod tests {
 
     #[test]
     fn peer_url_requires_host_and_token() {
-        assert_eq!(peer_url("ws://127.0.0.1:53317/secret", "listen", Profile::Balanced).unwrap(), "ws://127.0.0.1:53317/secret/listen?profile=balanced");
+        assert_eq!(
+            peer_url("ws://127.0.0.1:53317/secret", "listen", Profile::Balanced).unwrap(),
+            "ws://127.0.0.1:53317/secret/listen?profile=balanced"
+        );
         assert!(peer_url("http://127.0.0.1:53317/secret", "listen", Profile::Balanced).is_err());
         assert!(peer_url("ws://127.0.0.1:53317", "listen", Profile::Balanced).is_err());
     }

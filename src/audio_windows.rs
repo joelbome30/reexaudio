@@ -65,7 +65,10 @@ impl CaptureConverter {
                 };
                 for channel in 0..self.wire_channels {
                     let (before, now) = if self.wire_channels == 1 {
-                        ((self.previous[0] + self.previous[1]) * 0.5, (left + right) * 0.5)
+                        (
+                            (self.previous[0] + self.previous[1]) * 0.5,
+                            (left + right) * 0.5,
+                        )
                     } else {
                         (self.previous[channel], [left, right][channel])
                     };
@@ -300,15 +303,19 @@ impl Playback {
 }
 
 fn downmix_stereo(bytes: &[u8]) -> Result<Vec<u8>> {
-        if !bytes.len().is_multiple_of(4) {
-            bail!("PCM estéreo s16le incompleto");
-        }
-        let mono = bytes.chunks_exact(4).flat_map(|frame| {
+    if !bytes.len().is_multiple_of(4) {
+        bail!("PCM estéreo s16le incompleto");
+    }
+    let mono = bytes
+        .chunks_exact(4)
+        .flat_map(|frame| {
             let left = i16::from_le_bytes([frame[0], frame[1]]) as i32;
             let right = i16::from_le_bytes([frame[2], frame[3]]) as i32;
             ((left + right) / 2) as i16
-        }).flat_map(i16::to_le_bytes).collect::<Vec<_>>();
-        Ok(mono)
+        })
+        .flat_map(i16::to_le_bytes)
+        .collect::<Vec<_>>();
+    Ok(mono)
 }
 
 fn enqueue_pcm(queue: &mut VecDeque<i16>, bytes: &[u8]) {
