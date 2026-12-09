@@ -264,11 +264,11 @@ impl Playback {
     }
 
     pub fn enqueue(&self, bytes: &[u8]) -> Result<()> {
-        if bytes.len() % 2 != 0 {
+        if !bytes.len().is_multiple_of(2) {
             bail!("PCM mono s16le incompleto");
         }
         let mut audio = self.state.lock().unwrap();
-        for sample in bytes.chunks_exact(2) {
+        for sample in bytes.as_chunks::<2>().0 {
             audio
                 .queue
                 .push_back(i16::from_le_bytes([sample[0], sample[1]]));

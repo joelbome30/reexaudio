@@ -47,10 +47,16 @@ fn embed_windows_icon() {
     println!("cargo:rerun-if-changed=packaging/reexaudio.ico");
 
     let rc = env::var_os("PATH")
-        .and_then(|path| env::split_paths(&path).map(|dir| dir.join("rc.exe")).find(|p| p.is_file()))
+        .and_then(|path| {
+            env::split_paths(&path)
+                .map(|dir| dir.join("rc.exe"))
+                .find(|p| p.is_file())
+        })
         .or_else(|| {
             let kits = PathBuf::from(env::var_os("ProgramFiles(x86)")?).join("Windows Kits/10/bin");
-            let mut versions = std::fs::read_dir(kits).ok()?.flatten()
+            let mut versions = std::fs::read_dir(kits)
+                .ok()?
+                .flatten()
                 .map(|entry| entry.path().join("x64/rc.exe"))
                 .filter(|path| path.is_file())
                 .collect::<Vec<_>>();

@@ -393,16 +393,15 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             break;
         }
         let polling = matches!(action, Action::Refresh);
-        if running.as_ref().is_some_and(|handle| handle.is_finished()) {
-            if let Some(handle) = running.take() {
-                if let Err(error) = handle.stop().await {
-                    let message = format!("El servidor se detuvo: {error:#}");
-                    let _ = ui.upgrade_in_event_loop(move |ui| {
-                        ui.set_has_error(true);
-                        ui.set_feedback(message.into());
-                    });
-                }
-            }
+        if running.as_ref().is_some_and(|handle| handle.is_finished())
+            && let Some(handle) = running.take()
+            && let Err(error) = handle.stop().await
+        {
+            let message = format!("El servidor se detuvo: {error:#}");
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                ui.set_has_error(true);
+                ui.set_feedback(message.into());
+            });
         }
         let result = async {
             match action {

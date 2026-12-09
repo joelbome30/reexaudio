@@ -17,8 +17,8 @@
 
 | Estado | Comprobación | Evidencia |
 | --- | --- | --- |
-| BLOCKED | Rust: formato, Clippy y suite de integración en Windows/Linux | Flujo `.github/workflows/qa.yml` añadido; pendiente primer resultado. |
-| BLOCKED | Android: compilación, lint y pruebas unitarias | Flujo `.github/workflows/qa.yml` añadido; pendiente primer resultado. |
+| FAIL | Rust: formato, Clippy y suite de integración en Windows/Linux | [Primer ciclo de CI](https://github.com/joelbome30/reexaudio/actions/runs/48213773346): formato Linux y Clippy Windows fallaron; correcciones en curso. Las pruebas no llegaron a ejecutarse. |
+| FAIL | Android: compilación, lint y pruebas unitarias | [Primer ciclo de CI](https://github.com/joelbome30/reexaudio/actions/runs/48213773346): el APK compiló, pero lint encontró 5 errores y 20 avisos. La suite unitaria no tiene un resultado válido todavía. |
 | BLOCKED | Sesiones de audio reales, cambios de dispositivo, suspensión y reconexión | Requiere hardware y observación controlada. |
 | BLOCKED | Fuzzing, estrés y sesiones prolongadas | Pendiente diseñar corpus y entorno reproducible. |
 
@@ -28,6 +28,14 @@
 2. Resolver fallos críticos y altos reproducibles; añadir regresiones.
 3. Ejecutar CI y matriz de hardware disponible; documentar métricas reales.
 4. Subir versión a 0.3.9, generar changelog, verificar artefactos y publicar `v0.3.9`.
+
+## Alcance ampliado de fase 2: PC a PC
+
+La fase 2 incluye audio bidireccional entre dos instancias de escritorio en las tres combinaciones: Windows↔Windows, Windows↔Linux y Linux↔Linux. Cada instancia podrá ser emisor, receptor o ambos a la vez. Debe poder elegir el micrófono o la mezcla de audio local como origen y los altavoces locales como destino remoto, de modo que un PC pueda escuchar el audio o utilizar el micrófono de otro. El diseño reutilizará las rutas de audio y el token de emparejamiento actuales, y extenderá descubrimiento y autenticación sin romper las conexiones Android.
+
+Antes de implementar, definir el contrato de dispositivos y sesiones: identidad de cada PC, origen y destino por flujo, permisos, reconexión y selección de dispositivos. Evitar que el audio recibido vuelva a capturarse y enviarse al mismo par; ofrecer control de monitorización y detección de ciclos. Acotar colas y tareas por sesión para mantener latencia y consumo medibles.
+
+Matriz de aceptación: para cada combinación de sistemas, verificar PC→PC, PC←PC, audio bidireccional simultáneo, micrófono remoto, altavoces remotos, reconexión, cambio de dispositivo, rechazo de token, aislamiento entre pares y prevención de realimentación. Añadir pruebas de integración del protocolo y regresiones de audio; medir latencia, CPU y memoria en hardware real. Repetir los flujos Android↔PC para asegurar interoperabilidad. Todo este alcance permanece **BLOCKED** hasta completar la fase 1.
 
 ## Gates para 4.0.0
 
