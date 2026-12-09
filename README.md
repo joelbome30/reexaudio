@@ -27,13 +27,13 @@ Son objetivos de búfer, no la latencia total. El audio es PCM a 48 kHz. **Envia
 
 Descarga el ZIP de Windows, los paquetes Linux y el APK desde [GitHub Releases](https://github.com/joelbome30/reexaudio/releases). También puedes descargar el APK desde el enlace de emparejamiento cuando el servidor está activo.
 
-La versión 0.3.7 beta está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.7-beta).
+La versión 0.3.8 beta está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.8-beta).
 
 ## Compilar
 
 ### Windows
 
-Descarga un ZIP para Windows desde Releases cuando la etiqueta lo incluya, extráelo y abre `reexaudio.exe`. Permite el acceso a la red local cuando Windows lo solicite. El PC y Android deben estar en la misma red Wi-Fi. El servidor está integrado en la ventana; también puedes usar `reexaudio-server.exe` desde una terminal.
+Descarga el ZIP para Windows desde Releases y extráelo. Abre `reexaudio.exe` para usarlo sin instalar. Para añadir ReExAudio al menú Inicio, ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-ReExAudio.ps1` desde la carpeta extraída. Permite el acceso a la red local cuando Windows lo solicite. El PC y Android deben estar en la misma red Wi-Fi. El servidor está integrado en la ventana; también puedes usar `reexaudio-server.exe` desde una terminal.
 
 Para compilarlo necesitas Rust/Cargo 1.92+ y Visual Studio Build Tools con C++. Ejecuta `cargo build --release --locked --bins`. El audio usa WASAPI del sistema, sin instalar PulseAudio ni herramientas externas.
 

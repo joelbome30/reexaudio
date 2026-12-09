@@ -2,7 +2,11 @@ ReExAudio para Windows
 ======================
 
 1. Extrae todos los archivos del ZIP en una carpeta.
-2. Abre reexaudio.exe. Si Windows pregunta por acceso a la red local, permítelo.
+2. Para usarlo sin instalar, abre reexaudio.exe.
+   Para añadirlo al menú Inicio, abre PowerShell en esta carpeta y ejecuta:
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-ReExAudio.ps1
+   Esto copia la app a tu perfil de usuario; no requiere permisos de administrador.
+   Si Windows pregunta por acceso a la red local, permítelo.
 3. Conecta el PC y el celular a la misma red Wi-Fi.
 4. En el PC, pulsa «Iniciar audio» y escanea el QR desde ReExAudio para Android.
 5. En Android, elige escuchar el PC, enviar el audio del celular o enviar el micrófono.
