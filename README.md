@@ -1,9 +1,8 @@
 <div align="center">
-  <img src="packaging/reexaudio.svg" width="112" alt="Logo de ReExAudio: dinosaurio con ondas de audio">
+  <img src="packaging/reexaudio.svg" width="180" alt="Logo de ReExAudio: dinosaurio con ondas de audio">
   <h1>ReExAudio</h1>
   <p>Audio entre Windows, Linux y Android. Escucha el PC desde el teléfono o envía el micrófono y el audio del teléfono al PC.</p>
   <p><a href="https://github.com/joelbome30/reexaudio/releases"><strong>Descargas · Releases</strong></a> · <a href="https://github.com/joelbome30/reexaudio/releases/latest">Última versión</a></p>
-  <img src="docs/images/audio-flow.svg" width="780" alt="Flujo de audio bidireccional entre PC y Android por Wi-Fi local o Wi-Fi Direct">
 </div>
 
 ## Empezar
@@ -26,7 +25,7 @@ Son objetivos de búfer, no la latencia total. El audio es PCM a 48 kHz. **Envia
 
 ## Descargas
 
-Consulta [GitHub Releases](https://github.com/joelbome30/reexaudio/releases) para el APK y los paquetes publicados. El flujo de publicación adjuntará el ZIP de Windows a los próximos releases. También puedes descargar el APK desde el enlace de emparejamiento cuando el servidor está activo.
+Descarga el ZIP de Windows, los paquetes Linux y el APK desde [GitHub Releases](https://github.com/joelbome30/reexaudio/releases). También puedes descargar el APK desde el enlace de emparejamiento cuando el servidor está activo.
 
 La versión 0.3.7 beta está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.7-beta).
 
