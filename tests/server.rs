@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use futures_util::{SinkExt, StreamExt};
 use reexaudio::{
     config::{Profile, State},

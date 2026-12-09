@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Run the real service with fake audio commands and an ephemeral port.
 use reexaudio::config::State;
 use serde_json::{Value, json};

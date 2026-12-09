@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use reexaudio::p2p::{WifiDirect, confirm_peer};
 use std::os::unix::fs::PermissionsExt;
 use tokio::{
