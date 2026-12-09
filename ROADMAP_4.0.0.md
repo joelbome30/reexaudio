@@ -10,6 +10,9 @@
 | --- | --- | --- | --- |
 | FAIL | La suite Rust de integración no compilaba en Windows. | `tests/server.rs`, `tests/routing.rs` y `tests/p2p.rs` importaban `std::os::unix` sin una condición de plataforma. | Limitar esos casos a Linux; ejecutar la nueva CI en Windows y Linux. |
 | FAIL | Dos guardados simultáneos podían usar el mismo archivo temporal de configuración. | `atomic_json` usaba solo el PID en el nombre y abría con `truncate(true)`. | Añadidos un contador por proceso, creación exclusiva y una regresión concurrente. Pendiente resultado de CI. |
+| FAIL | La cola de reproducción Windows crecía con paquetes grandes antes de recortarse. | Se añadían todas las muestras y luego se eliminaban las sobrantes. | Recortar antes de insertar y probar que la capacidad y los datos más recientes se conservan. Pendiente resultado de CI. |
+| FAIL | La vista previa de escritorio no compilaba. | Seguía llamando `set_peers` tras el cambio de nombre a `set_p2p_peers`. | Actualizar la vista previa; pendiente resultado de CI. |
+| FAIL | Android lint detectó accesos Wi-Fi Direct sin comprobación inmediata de permisos. | El permiso se solicitaba al iniciar, pero no se comprobaba en las llamadas asíncronas. | Comprobarlo antes de descubrir, consultar y conectar; pendiente resultado de CI. |
 | BLOCKED | No existe una línea base medida de latencia, CPU, RAM, batería ni estabilidad prolongada. | Este entorno no tiene un par de dispositivos de audio/red bajo control ni instrumentación de energía. | Ejecutar la matriz de hardware con Windows, Linux y Android antes de afirmar resultados. |
 | BLOCKED | Wi‑Fi Direct Windows no está implementado. | La implementación actual usa NetworkManager en Linux y la UI de Windows oculta P2P. | Trabajo de fase 2; validar con adaptador Windows compatible y teléfono Android reales. |
 

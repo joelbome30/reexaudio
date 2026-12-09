@@ -64,10 +64,10 @@ impl WifiDirect {
             let proxy = Proxy::new(&bus, NM, path.as_str(), P2P).await?;
             let options = HashMap::from([("timeout", Value::I32(30))]);
             let find: zbus::Result<()> = proxy.call("StartFind", &(options,)).await;
-            if let Err(error) = find {
-                if !error.to_string().to_ascii_lowercase().contains("busy") {
-                    return Err(error.into());
-                }
+            if let Err(error) = find
+                && !error.to_string().to_ascii_lowercase().contains("busy")
+            {
+                return Err(error.into());
             }
             sleep(Duration::from_secs(6)).await;
             let peers: Vec<OwnedObjectPath> = proxy.get_property("Peers").await?;

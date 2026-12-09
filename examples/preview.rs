@@ -30,12 +30,12 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     }])));
     ui.set_output_index(0);
-    ui.set_peers(ModelRc::new(VecModel::from(vec![MenuItem {
+    ui.set_p2p_peers(ModelRc::new(VecModel::from(vec![MenuItem {
         text: "Android · AA:BB:CC:DD:EE:FF".into(),
         enabled: true,
         ..Default::default()
     }])));
-    ui.set_peer_index(0);
+    ui.set_p2p_peer_index(0);
     ui.set_pairing_note(
         "Escanea el QR en Android. Después busca el celular y acepta la conexión.".into(),
     );

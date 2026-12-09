@@ -91,7 +91,9 @@ fn send(ui: &AppWindow, sender: &mpsc::Sender<Action>, action: Action) {
 }
 pub fn run() -> Result<()> {
     let (state, cfg) = match State::load().and_then(|state| {
-        let mut cfg = state.config()?;
+        let cfg = state.config()?;
+        #[cfg(windows)]
+        let mut cfg = cfg;
         #[cfg(windows)]
         {
             cfg.connection = "local".into();

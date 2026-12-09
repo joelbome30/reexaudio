@@ -437,8 +437,7 @@ public class MainActivity extends Activity {
             setP2pStatus("Escanea el QR del PC actualizado para conectar.");
             return;
         }
-        String permission = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES :
-                Manifest.permission.ACCESS_FINE_LOCATION;
+        String permission = p2pPermission();
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{permission}, REQUEST_P2P);
             return;
@@ -537,6 +536,10 @@ public class MainActivity extends Activity {
     private void discoverPc(WifiP2pManager manager, WifiP2pManager.Channel channel,
                                 int generation) {
         if (generation != p2pGeneration) return;
+        if (checkSelfPermission(p2pPermission()) != PackageManager.PERMISSION_GRANTED) {
+            setP2pStatus("Concede el permiso de Wi-Fi Direct y vuelve a intentar.");
+            return;
+        }
         // NetworkManager negotiates a new group (join=false). Creating an
         // autonomous group here prevents that negotiation on some phones.
         manager.discoverPeers(channel, new WifiP2pManager.ActionListener() {
@@ -552,9 +555,18 @@ public class MainActivity extends Activity {
         });
     }
 
+    private String p2pPermission() {
+        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES :
+                Manifest.permission.ACCESS_FINE_LOCATION;
+    }
+
     private void pollPc(WifiP2pManager manager, WifiP2pManager.Channel channel,
                         int generation, int attempt) {
         if (generation != p2pGeneration || !pairing.isEmpty()) return;
+        if (checkSelfPermission(p2pPermission()) != PackageManager.PERMISSION_GRANTED) {
+            setP2pStatus("Se revocó el permiso de Wi-Fi Direct.");
+            return;
+        }
         if (attempt >= 40) {
             setP2pStatus("No encontré el PC del QR. Pulsa Buscar celular en el PC y Reintentar aquí.");
             return;
@@ -567,6 +579,10 @@ public class MainActivity extends Activity {
                 config.deviceAddress = peer.deviceAddress;
                 config.wps.setup = WpsInfo.PBC;
                 config.groupOwnerIntent = 15;
+                if (checkSelfPermission(p2pPermission()) != PackageManager.PERMISSION_GRANTED) {
+                    setP2pStatus("Se revocó el permiso de Wi-Fi Direct.");
+                    return;
+                }
                 manager.connect(channel, config, new WifiP2pManager.ActionListener() {
                     public void onSuccess() {
                         if (generation != p2pGeneration) return;

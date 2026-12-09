@@ -268,14 +268,34 @@ impl Playback {
             bail!("PCM mono s16le incompleto");
         }
         let mut audio = self.state.lock().unwrap();
-        for sample in bytes.as_chunks::<2>().0 {
-            audio
-                .queue
-                .push_back(i16::from_le_bytes([sample[0], sample[1]]));
-        }
-        while audio.queue.len() > MAX_QUEUED_SAMPLES {
-            audio.queue.pop_front();
-        }
+        enqueue_pcm(&mut audio.queue, bytes);
         Ok(())
+    }
+}
+
+fn enqueue_pcm(queue: &mut VecDeque<i16>, bytes: &[u8]) {
+    let samples = bytes.as_chunks::<2>().0;
+    let samples = &samples[samples.len().saturating_sub(MAX_QUEUED_SAMPLES)..];
+    let discard = (queue.len() + samples.len()).saturating_sub(MAX_QUEUED_SAMPLES);
+    queue.drain(..discard);
+    queue.extend(samples.iter().map(|sample| i16::from_le_bytes(*sample)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_packet_keeps_only_the_newest_samples() {
+        let mut queue = VecDeque::with_capacity(MAX_QUEUED_SAMPLES);
+        queue.extend([1, 2, 3]);
+        let bytes = (0..MAX_QUEUED_SAMPLES + 100)
+            .flat_map(|sample| (sample as i16).to_le_bytes())
+            .collect::<Vec<_>>();
+        enqueue_pcm(&mut queue, &bytes);
+        assert_eq!(queue.len(), MAX_QUEUED_SAMPLES);
+        assert_eq!(queue.front(), Some(&(100_i16)));
+        assert_eq!(queue.back(), Some(&((MAX_QUEUED_SAMPLES + 99) as i16)));
+        assert_eq!(queue.capacity(), MAX_QUEUED_SAMPLES);
     }
 }
