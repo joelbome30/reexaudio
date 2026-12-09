@@ -21,6 +21,7 @@ component Card inherits Rectangle {
 
 export component AppWindow inherits MaterialWindow {
     title: "ReExAudio";
+    icon: @image-url("../packaging/reexaudio.png");
     preferred-width: 920px;
     preferred-height: 800px;
     min-width: 500px;
@@ -30,6 +31,8 @@ export component AppWindow inherits MaterialWindow {
     in-out property <bool> dark: true;
     in-out property <int> accent;
     in-out property <bool> direct: true;
+    in property <bool> supports-direct: true;
+    in property <bool> audio-in-background: true;
     in-out property <int> profile: 1;
     in-out property <bool> pc-audio: true;
     in-out property <float> volume: 100;
@@ -47,6 +50,7 @@ export component AppWindow inherits MaterialWindow {
     in property <[MenuItem]> p2p-peers: [];
     in-out property <int> p2p-peer-index: 0;
     in property <string> version;
+    in property <bool> show-tutorial;
     callback settings-changed();
     callback volume-changed();
     callback refresh-pairing();
@@ -56,8 +60,10 @@ export component AppWindow inherits MaterialWindow {
     callback copy-link();
     callback toggle();
     callback appearance-changed();
+    callback tutorial-finished();
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed show-tutorial => { if (root.show-tutorial) { tutorial.show(); } }
 
     about := PopupWindow {
         x: (root.width - self.width) / 2;
@@ -71,9 +77,35 @@ export component AppWindow inherits MaterialWindow {
                 padding: 24px;
                 spacing: 16px;
                 Label { text: "ReExAudio " + root.version; font-size: 22px; }
-                Hint { text: "Audio entre Linux y Android, en tu red local."; }
+                Hint { text: root.supports-direct ? "Audio entre Linux y Android." : "Audio entre Windows y Android, en tu red local."; }
                 AboutSlint { }
                 TextButton { text: "Cerrar"; clicked => { about.close(); } }
+            }
+        }
+    }
+    tutorial := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 440px;
+        height: 430px;
+        Rectangle {
+            background: MaterialPalette.surface_container;
+            border-radius: 24px;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Label { text: "¡Bienvenido a ReExAudio!"; font-size: 23px; font-weight: 700; }
+                Hint { text: "Conecta tu celular y elige qué audio quieres escuchar."; }
+                Label { text: "1. Elige la conexión"; font-size: 16px; font-weight: 600; }
+                Hint { text: root.supports-direct ? "Wi-Fi local: conecta ambos dispositivos a la misma red. Wi-Fi Direct: no necesita router." : "Conecta el PC y el celular a la misma red Wi-Fi."; }
+                Label { text: "2. Empareja"; font-size: 16px; font-weight: 600; }
+                Hint { text: root.supports-direct ? "Abre ReExAudio en Android y escanea el QR. En modo Direct, pulsa Buscar celular aquí y luego Conectar P2P." : "Pulsa Iniciar audio en el PC. Después abre ReExAudio en Android y escanea el QR."; }
+                Label { text: "3. Inicia el audio"; font-size: 16px; font-weight: 600; }
+                Hint { text: "En Android selecciona enviar el audio del teléfono, escuchar el PC o usar el micrófono. Puedes cambiar el volumen y el perfil desde esta ventana."; }
+                HorizontalLayout {
+                    TextButton { text: "Ahora no"; clicked => { tutorial.close(); } }
+                    FilledButton { text: "Entendido"; clicked => { root.tutorial-finished(); tutorial.close(); } }
+                }
             }
         }
     }
@@ -83,11 +115,26 @@ export component AppWindow inherits MaterialWindow {
         spacing: 18px;
         HorizontalLayout {
             spacing: 12px;
+            Rectangle {
+                width: 60px;
+                height: 60px;
+                background: white;
+                border-radius: 12px;
+                Image {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    source: @image-url("../packaging/reexaudio.png");
+                    image-fit: contain;
+                }
+            }
             VerticalLayout {
                 spacing: 4px;
                 Label { text: "ReExAudio"; font-size: 30px; font-weight: 700; }
                 Hint { text: "Tu audio, de un dispositivo a otro"; }
             }
+            TextButton { text: "Tutorial"; clicked => { tutorial.show(); } }
             TextButton { text: "Acerca de"; clicked => { about.show(); } }
             TextButton {
                 text: root.dark ? "Tema claro" : "Tema oscuro";
@@ -196,10 +243,10 @@ export component AppWindow inherits MaterialWindow {
                         Label { text: "Conectar celular"; font-size: 22px; font-weight: 600; }
                         DropDownMenu {
                             label: "Conexión";
-                            items: [{ text: "Wi-Fi Direct · P2P", enabled: true }, { text: "Wi-Fi local", enabled: true }];
-                            current-index: root.direct ? 0 : 1;
+                            items: root.supports-direct ? [{ text: "Wi-Fi Direct · P2P", enabled: true }, { text: "Wi-Fi local", enabled: true }] : [{ text: "Wi-Fi local", enabled: true }];
+                            current-index: root.supports-direct && !root.direct ? 1 : 0;
                             enabled: !root.busy;
-                            selected(index) => { root.direct = index == 0; root.settings-changed(); }
+                            selected(index) => { root.direct = root.supports-direct && index == 0; root.settings-changed(); }
                         }
                         Hint { text: root.direct ? "Sin router. Escanea el QR en Android; después busca y elige el celular aquí." : "Conecta ambos a la misma red. Escanea este QR desde ReExAudio en Android."; }
                         Rectangle {
@@ -210,7 +257,7 @@ export component AppWindow inherits MaterialWindow {
                             Text { x: 16px; width: parent.width - 32px; height: parent.height; text: "QR no disponible"; color: #4a4a4a; horizontal-alignment: center; vertical-alignment: center; visible: !root.qr-ready; }
                         }
                         Hint { text: root.pairing-note; }
-                        if root.direct : VerticalLayout {
+                        if root.supports-direct && root.direct : VerticalLayout {
                             spacing: 8px;
                             TextButton { text: "Buscar celular"; enabled: !root.busy; clicked => { root.search-p2p(); } }
                             DropDownMenu {
@@ -234,7 +281,7 @@ export component AppWindow inherits MaterialWindow {
         HorizontalLayout {
             spacing: 24px;
             VerticalLayout {
-                Hint { text: "Puedes cerrar la ventana; el audio seguirá funcionando."; }
+                Hint { text: root.audio-in-background ? "Puedes cerrar la ventana; el audio seguirá funcionando." : "Mantén esta ventana abierta mientras usas el audio."; }
                 Hint { text: root.version + " · Hecho con Slint"; }
             }
             FilledButton { width: 160px; height: 44px; text: root.busy ? "Espera…" : root.active ? "Detener audio" : "Iniciar audio"; enabled: !root.busy; clicked => { root.toggle(); } }

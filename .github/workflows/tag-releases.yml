@@ -1,0 +1,27 @@
+name: Publish existing tags as releases
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create releases for tags without one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          while IFS= read -r tag; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              continue
+            fi
+            args=("$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "ReExAudio $tag")
+            if [[ "$tag" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
+            gh release create "${args[@]}"
+          done < <(git tag --list --sort=version:refname)

@@ -3,14 +3,27 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = next(line.strip().split("'")[1] for line in (ROOT / 'android/app/build.gradle').read_text().splitlines()
-               if line.strip().startswith('versionName '))
+
+
+def release_version():
+    if os.environ.get('REEXAUDIO_VERSION'):
+        return os.environ['REEXAUDIO_VERSION']
+    gradle = (ROOT / 'android/app/build.gradle').read_text()
+    match = re.search(r"versionName\s+.*getOrElse\('([^']+)'\)", gradle)
+    if not match:
+        match = re.search(r"versionName\s+'([^']+)'", gradle)
+    if not match:
+        raise RuntimeError('No se encontró versionName en android/app/build.gradle')
+    return match.group(1)
+
+VERSION = release_version()
 PKG_VERSION = VERSION.replace('-', '_') + '-1'
 
 

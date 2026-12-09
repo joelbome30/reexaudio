@@ -1,7 +1,8 @@
 //! HTTP/WebSocket compatibility with the native Android client.
+#[cfg(target_os = "linux")]
+use crate::audio::Routing;
 use crate::{
     VERSION,
-    audio::Routing,
     config::{Profile, State, asset},
 };
 use anyhow::{Context, Result, bail};
@@ -18,10 +19,15 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+use std::{path::PathBuf, sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
+};
+use tokio::{
     sync::Semaphore,
     time::{Instant, interval, timeout},
 };
@@ -146,11 +152,16 @@ async fn endpoint(
         )
             .into_response();
     }
+    #[cfg(windows)]
+    if endpoint == "listen" && !cfg.pc_audio {
+        return (StatusCode::CONFLICT, "Activa Enviar sonido del PC").into_response();
+    }
     let task = server.tasks.token();
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |socket| async move {
             // Keep upgraded sessions in the shutdown barrier as well as normal HTTP requests.
+            #[cfg(target_os = "linux")]
             let result = stream(
                 socket,
                 &endpoint,
@@ -164,6 +175,16 @@ async fn endpoint(
                 },
             )
             .await;
+            #[cfg(windows)]
+            let result = stream_windows(
+                socket,
+                &endpoint,
+                profile,
+                &cfg.reverse_sink,
+                cfg.volume,
+                server.cancel.clone(),
+            )
+            .await;
             if let Err(e) = result {
                 eprintln!("Sesión {endpoint}: {e:#}");
             }
@@ -171,6 +192,7 @@ async fn endpoint(
             drop(permit);
         })
 }
+#[cfg(target_os = "linux")]
 async fn stream(
     mut socket: WebSocket,
     direction: &str,
@@ -260,6 +282,7 @@ async fn stream(
     let _ = timeout(Duration::from_millis(300), socket.close()).await;
     result
 }
+#[cfg(target_os = "linux")]
 pub async fn run() -> Result<()> {
     let state = State::load()?;
     let server = Server::new(state.clone());
@@ -300,4 +323,119 @@ pub async fn run() -> Result<()> {
     let restored = routing.restore(&state).await;
     result?;
     restored
+}
+
+#[cfg(windows)]
+async fn stream_windows(
+    mut socket: WebSocket,
+    direction: &str,
+    profile: Profile,
+    sink: &str,
+    volume: u16,
+    cancel: CancellationToken,
+) -> Result<()> {
+    let listening = direction == "listen";
+    let mut capture = if listening {
+        Some(crate::audio_windows::Capture::start(volume)?)
+    } else {
+        None
+    };
+    let playback = if listening {
+        None
+    } else {
+        Some(crate::audio_windows::Playback::start(sink)?)
+    };
+    let (_, _, chunk_size) = profile.audio();
+    let mut pending = Vec::with_capacity(chunk_size * 2);
+    let mut heartbeat = interval(Duration::from_secs(10));
+    let mut last_seen = Instant::now();
+    let result = async {
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => break,
+                message = socket.next() => {
+                    match message {
+                        Some(Ok(Message::Close(_))) | None => break,
+                        Some(Ok(Message::Ping(_))) => {
+                            last_seen = Instant::now();
+                            timeout(WRITE_TIMEOUT, socket.flush()).await??;
+                        }
+                        Some(Ok(Message::Pong(_))) => last_seen = Instant::now(),
+                        Some(Ok(Message::Binary(data))) if !listening => {
+                            last_seen = Instant::now();
+                            playback.as_ref().unwrap().enqueue(&data)?;
+                        }
+                        Some(Ok(_)) => {},
+                        Some(Err(e)) => return Err(e.into()),
+                    }
+                }
+                data = async { capture.as_mut().unwrap().recv().await }, if listening => {
+                    let data = data.context("La captura de audio terminó")?;
+                    pending.extend_from_slice(&data);
+                    while pending.len() >= chunk_size {
+                        let chunk: Vec<u8> = pending.drain(..chunk_size).collect();
+                        timeout(WRITE_TIMEOUT, socket.send(Message::Binary(chunk.into()))).await
+                            .context("El celular no recibe audio a tiempo")??;
+                    }
+                }
+                _ = heartbeat.tick() => {
+                    if last_seen.elapsed() > PEER_TIMEOUT { bail!("El celular dejó de responder"); }
+                    timeout(WRITE_TIMEOUT, socket.send(Message::Ping(Vec::new().into()))).await??;
+                }
+            }
+        }
+        Ok(())
+    }
+    .await;
+    let _ = timeout(Duration::from_millis(300), socket.close()).await;
+    result
+}
+
+#[cfg(windows)]
+pub struct WindowsServerHandle {
+    cancel: CancellationToken,
+    task: tokio::task::JoinHandle<Result<()>>,
+}
+
+#[cfg(windows)]
+impl WindowsServerHandle {
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
+    pub async fn stop(self) -> Result<()> {
+        self.cancel.cancel();
+        self.task.await??;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub async fn start_windows(state: State) -> Result<WindowsServerHandle> {
+    let server = Server::new(state);
+    let address = std::env::var("REEXAUDIO_LISTEN").unwrap_or_else(|_| "0.0.0.0:53317".into());
+    let listener = tokio::net::TcpListener::bind(&address)
+        .await
+        .context("El puerto del servidor está ocupado o no está disponible")?;
+    let cancel = server.cancel.clone();
+    let task = tokio::spawn(async move {
+        let stopped = server.cancel.clone();
+        axum::serve(listener, server.router())
+            .with_graceful_shutdown(stopped.cancelled_owned())
+            .await?;
+        server.tasks.close();
+        server.tasks.wait().await;
+        Ok(())
+    });
+    Ok(WindowsServerHandle { cancel, task })
+}
+
+#[cfg(windows)]
+pub async fn run() -> Result<()> {
+    let state = State::load()?;
+    let server = start_windows(state).await?;
+    eprintln!("ReExAudio {VERSION}: servidor listo en el puerto 53317");
+    tokio::signal::ctrl_c().await?;
+    server.stop().await
 }

@@ -1,9 +1,12 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, OpenOptions},
-    io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -74,6 +77,11 @@ impl State {
     pub fn load() -> Result<Self> {
         let dir = if let Some(p) = std::env::var_os("REEXAUDIO_STATE_DIR") {
             PathBuf::from(p)
+        } else if cfg!(windows) {
+            PathBuf::from(
+                std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA no está definido")?,
+            )
+            .join("ReExAudio")
         } else {
             PathBuf::from(std::env::var_os("HOME").context("HOME no está definido")?)
                 .join(".local/state/redmi-audio")
@@ -82,18 +90,21 @@ impl State {
     }
     pub fn at(dir: PathBuf) -> Result<Self> {
         fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         let path = dir.join("token");
         if !path.exists() {
             let mut bytes = [0u8; 24];
+            #[cfg(unix)]
             fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+            #[cfg(windows)]
+            getrandom::fill(&mut bytes)?;
             let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-            {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            match options.open(&path) {
                 Ok(mut file) => {
                     file.write_all(token.as_bytes())?;
                     file.sync_all()?;
@@ -134,12 +145,11 @@ impl State {
 pub fn atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let temp = path.with_extension(format!("{}.tmp", std::process::id()));
     let result = (|| -> Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temp)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(&temp)?;
         file.write_all(&serde_json::to_vec_pretty(value)?)?;
         file.sync_all()?;
         fs::rename(&temp, path)?;

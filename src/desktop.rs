@@ -1,10 +1,12 @@
 //! All I/O runs on one worker. Only event-loop callbacks touch Slint models.
+#[cfg(target_os = "linux")]
+use crate::{SERVICE, VIRTUAL, audio, p2p::WifiDirect, system};
 use crate::{
-    SERVICE, VERSION, VIRTUAL, audio,
+    VERSION,
     config::{Config, Profile, State},
-    p2p::WifiDirect,
-    system,
 };
+#[cfg(windows)]
+use crate::{audio_windows, server};
 use anyhow::{Context, Result};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{net::UdpSocket, time::Duration};
@@ -17,6 +19,7 @@ enum Action {
     Devices,
     Pairing,
     Save(Config),
+    TutorialFinished,
     SearchP2p,
     ConnectP2p(usize),
     Toggle,
@@ -88,7 +91,12 @@ fn send(ui: &AppWindow, sender: &mpsc::Sender<Action>, action: Action) {
 }
 pub fn run() -> Result<()> {
     let (state, cfg) = match State::load().and_then(|state| {
-        let cfg = state.config()?;
+        let mut cfg = state.config()?;
+        #[cfg(windows)]
+        {
+            cfg.connection = "local".into();
+            state.save(&cfg)?;
+        }
         Ok((state, cfg))
     }) {
         Ok(loaded) => loaded,
@@ -104,9 +112,17 @@ pub fn run() -> Result<()> {
     };
     let ui = AppWindow::new()?;
     ui.set_version(VERSION.into());
+    let tutorial_seen = cfg
+        .extra
+        .get("tutorial_seen")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    ui.set_show_tutorial(!tutorial_seen);
     ui.set_dark(cfg.dark);
     ui.set_accent(cfg.accent as i32);
     ui.set_direct(cfg.connection == "direct");
+    ui.set_supports_direct(cfg!(target_os = "linux"));
+    ui.set_audio_in_background(cfg!(target_os = "linux"));
     ui.set_pc_audio(cfg.pc_audio);
     ui.set_volume(cfg.volume as f32);
     ui.set_profile(match cfg.profile {
@@ -178,6 +194,7 @@ pub fn run() -> Result<()> {
     }
     action!(on_refresh_devices, Action::Devices);
     action!(on_toggle, Action::Toggle);
+    action!(on_tutorial_finished, Action::TutorialFinished);
     {
         let weak = ui.as_weak();
         let tx = sender.clone();
@@ -235,6 +252,7 @@ pub fn run() -> Result<()> {
     result?;
     Ok(())
 }
+#[cfg(target_os = "linux")]
 async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::Weak<AppWindow>) {
     // A package manager may have installed the user unit during this login session.
     let _ = system::command("systemctl", &["--user", "daemon-reload"]).await;
@@ -276,6 +294,10 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Action::Pairing => pairing(&state, &ui).await?,
                 Action::Save(cfg) => {
                     let previous = state.config()?;
+                    let mut cfg = cfg;
+                    if let Some(seen) = previous.extra.get("tutorial_seen") {
+                        cfg.extra.insert("tutorial_seen".into(), seen.clone());
+                    }
                     let changed =
                         previous.connection != cfg.connection || previous.profile != cfg.profile;
                     state.save(&cfg)?;
@@ -287,6 +309,11 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     if changed {
                         pairing(&state, &ui).await?;
                     }
+                }
+                Action::TutorialFinished => {
+                    let mut cfg = state.config()?;
+                    cfg.extra.insert("tutorial_seen".into(), true.into());
+                    state.save(&cfg)?;
                 }
                 Action::SearchP2p => {
                     p2p_peers = WifiDirect::default().discover().await?;
@@ -358,11 +385,122 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
         }
     }
 }
+#[cfg(windows)]
+async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::Weak<AppWindow>) {
+    let mut running: Option<server::WindowsServerHandle> = None;
+    while let Some(action) = receiver.recv().await {
+        if matches!(action, Action::Quit) {
+            break;
+        }
+        let polling = matches!(action, Action::Refresh);
+        if running.as_ref().is_some_and(|handle| handle.is_finished()) {
+            if let Some(handle) = running.take() {
+                if let Err(error) = handle.stop().await {
+                    let message = format!("El servidor se detuvo: {error:#}");
+                    let _ = ui.upgrade_in_event_loop(move |ui| {
+                        ui.set_has_error(true);
+                        ui.set_feedback(message.into());
+                    });
+                }
+            }
+        }
+        let result = async {
+            match action {
+                Action::Quit => unreachable!(),
+                Action::Refresh => {}
+                Action::Devices => {
+                    let outputs = audio_windows::outputs()?;
+                    let mut cfg = state.config()?;
+                    let index = outputs
+                        .iter()
+                        .position(|name| name == &cfg.reverse_sink)
+                        .or_else(|| {
+                            let default = audio_windows::default_output()?;
+                            outputs.iter().position(|name| name == &default)
+                        })
+                        .unwrap_or(0);
+                    cfg.reverse_sink = outputs.get(index).cloned().unwrap_or_default();
+                    state.save(&cfg)?;
+                    let selected = if outputs.is_empty() { -1 } else { index as i32 };
+                    ui.upgrade_in_event_loop(move |ui| {
+                        ui.set_outputs(items(outputs));
+                        ui.set_output_index(selected);
+                    })?;
+                }
+                Action::Pairing => pairing(&state, &ui).await?,
+                Action::Save(mut cfg) => {
+                    let previous = state.config()?;
+                    cfg.connection = "local".into();
+                    if let Some(seen) = previous.extra.get("tutorial_seen") {
+                        cfg.extra.insert("tutorial_seen".into(), seen.clone());
+                    }
+                    let changed = previous.profile != cfg.profile;
+                    state.save(&cfg)?;
+                    audio_windows::set_volume(cfg.volume);
+                    if changed {
+                        pairing(&state, &ui).await?;
+                    }
+                }
+                Action::TutorialFinished => {
+                    let mut cfg = state.config()?;
+                    cfg.extra.insert("tutorial_seen".into(), true.into());
+                    state.save(&cfg)?;
+                }
+                Action::SearchP2p => {
+                    anyhow::bail!("Wi-Fi Direct todavía no está disponible en Windows");
+                }
+                Action::ConnectP2p(index) => {
+                    let _ = index;
+                    anyhow::bail!("Wi-Fi Direct todavía no está disponible en Windows");
+                }
+                Action::Toggle => {
+                    if let Some(handle) = running.take() {
+                        handle.stop().await?;
+                    } else {
+                        running = Some(server::start_windows(state.clone()).await?);
+                    }
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        let active = running.is_some();
+        let error = result.err().map(|error| format!("{error:#}"));
+        let _ = ui.upgrade_in_event_loop(move |ui| {
+            ui.set_active(active);
+            ui.set_service_status(
+                if active {
+                    "Servidor activo · Listo para Android"
+                } else {
+                    "Audio detenido"
+                }
+                .into(),
+            );
+            if !polling || error.is_some() {
+                ui.set_busy(false);
+                ui.set_has_error(error.is_some());
+                ui.set_feedback(
+                    error
+                        .unwrap_or_else(|| {
+                            "Listo. Elige escuchar o enviar audio desde Android.".into()
+                        })
+                        .into(),
+                );
+            }
+        });
+    }
+    if let Some(handle) = running {
+        let _ = handle.stop().await;
+    }
+}
+
+#[cfg(target_os = "linux")]
 async fn return_auto_status(ui: &slint::Weak<AppWindow>, message: &str) -> Result<()> {
     let message = message.to_string();
     ui.upgrade_in_event_loop(move |ui| ui.set_pairing_note(message.into()))?;
     Ok(())
 }
+#[cfg(target_os = "linux")]
 async fn refresh(ui: &slint::Weak<AppWindow>) -> Result<()> {
     let state = system::service_state().await?;
     let active = state == "active";
@@ -387,6 +525,7 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
     })?;
     let result = async {
         let cfg = state.config()?;
+        #[cfg(target_os = "linux")]
         let (base, note) = if cfg.connection == "direct" {
             let peer = WifiDirect::default().address().await?;
             (
@@ -398,6 +537,21 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
                 "Escanea este QR en Android, pulsa Buscar celular y elige tu teléfono.".to_string(),
             )
         } else {
+            let sock = UdpSocket::bind("0.0.0.0:0")?;
+            sock.connect("1.1.1.1:80")
+                .context("No hay una ruta de red local disponible")?;
+            let address = sock.local_addr()?.ip();
+            (
+                format!(
+                    "http://{address}:53317/{}?profile={}",
+                    state.token,
+                    cfg.profile.name()
+                ),
+                format!("Red local: {address} · Inicia el audio para conectar."),
+            )
+        };
+        #[cfg(windows)]
+        let (base, note) = {
             let sock = UdpSocket::bind("0.0.0.0:0")?;
             sock.connect("1.1.1.1:80")
                 .context("No hay una ruta de red local disponible")?;
