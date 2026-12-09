@@ -24,6 +24,8 @@
 | --- | --- | --- |
 | PASS | Rust: formato, Clippy y suite de integración en Windows/Linux | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): ambos trabajos terminaron con éxito. |
 | PASS | Android: compilación, lint y pruebas unitarias | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): trabajo Android terminado con éxito. Quedan 20 avisos de lint por clasificar. |
+| BLOCKED | Binarios de prueba del mismo commit para validación real | CI ahora prepara artefactos temporales de Windows, Linux y Android; pendiente primera ejecución completa y pruebas en hardware. Son compilaciones de desarrollo, no instaladores oficiales. |
+| PASS | Sintaxis de scripts Python | `ast.parse` local sobre `app.py`, `server.py`, `install.py`, `packaging/build.py` y `packaging/make_windows_icon.py`. |
 | BLOCKED | Sesiones de audio reales, cambios de dispositivo, suspensión y reconexión | Requiere hardware y observación controlada. |
 | BLOCKED | Fuzzing, estrés y sesiones prolongadas | Pendiente diseñar corpus y entorno reproducible. |
 

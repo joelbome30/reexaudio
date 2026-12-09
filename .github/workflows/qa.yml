@@ -24,8 +24,18 @@ jobs:
         run: cargo clippy --locked --all-targets -j 2 -- -D warnings
       - name: Rust tests
         run: cargo test --locked --all-targets -j 2
+      - name: Build Linux smoke binaries
+        run: cargo build --locked --bins -j 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reexaudio-linux-smoke
+          path: |
+            target/debug/reexaudio
+            target/debug/reexaudio-server
+          retention-days: 7
 
   windows:
+    needs: android
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +46,28 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Rust tests
         run: cargo test --locked --all-targets
+      - name: Build Windows smoke binaries
+        run: cargo build --locked --bins
+      - name: Package Windows smoke build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          Copy-Item target/debug/reexaudio.exe smoke/
+          Copy-Item target/debug/reexaudio-server.exe smoke/
+          Copy-Item packaging/README-Windows.txt smoke/
+          Copy-Item packaging/Install-ReExAudio.ps1 smoke/
+      - uses: actions/download-artifact@v4
+        with:
+          name: reexaudio-android-smoke
+          path: smoke
+      - name: Name bundled APK
+        shell: pwsh
+        run: Rename-Item -LiteralPath smoke/app-debug.apk -NewName app.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reexaudio-windows-smoke
+          path: smoke/*
+          retention-days: 7
 
   android:
     runs-on: ubuntu-latest
@@ -48,6 +80,11 @@ jobs:
       - name: Build and analyze APK
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reexaudio-android-smoke
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
       - name: Show Android lint findings
         if: failure()
         run: |
