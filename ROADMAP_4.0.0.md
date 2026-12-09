@@ -6,27 +6,29 @@
 
 ## Línea base y problemas
 
-| Estado | Hallazgo | Causa | Acción y evidencia pendiente |
+| Estado | Hallazgo | Causa | Acción y evidencia |
 | --- | --- | --- | --- |
-| FAIL | La suite Rust de integración no compilaba en Windows. | `tests/server.rs`, `tests/routing.rs` y `tests/p2p.rs` importaban `std::os::unix` sin una condición de plataforma. | Limitar esos casos a Linux; ejecutar la nueva CI en Windows y Linux. |
-| FAIL | Dos guardados simultáneos podían usar el mismo archivo temporal de configuración. | `atomic_json` usaba solo el PID en el nombre y abría con `truncate(true)`. | Añadidos un contador por proceso, creación exclusiva y una regresión concurrente. Pendiente resultado de CI. |
-| FAIL | La cola de reproducción Windows crecía con paquetes grandes antes de recortarse. | Se añadían todas las muestras y luego se eliminaban las sobrantes. | Recortar antes de insertar y probar que la capacidad y los datos más recientes se conservan. Pendiente resultado de CI. |
-| FAIL | La vista previa de escritorio no compilaba. | Seguía llamando `set_peers` tras el cambio de nombre a `set_p2p_peers`. | Actualizar la vista previa; pendiente resultado de CI. |
-| FAIL | Android lint detectó accesos Wi-Fi Direct sin comprobación inmediata de permisos. | El permiso se solicitaba al iniciar, pero no se comprobaba en las llamadas asíncronas. | Comprobarlo antes de descubrir, consultar y conectar; pendiente resultado de CI. |
-| FAIL | Android no reconectaba al enviar micrófono o audio interno. | El backoff solo se aplicaba a reproducción y el hilo de captura no estaba ligado al socket actual. | Aplicar backoff a los tres modos y detener captura del socket anterior; pendiente CI y prueba con dispositivo. |
-| FAIL | Al reiniciar audio Android, un hilo antiguo podía actuar sobre la nueva sesión o sobre una pista liberada. | El bucle comprobaba `running`, reutilizado por sesiones nuevas, y consultaba `currentTrack` dos veces. | Asociar el hilo a su sesión, usar referencia local a la pista/grabador y cortar envíos al socket antiguo; pendiente CI y prueba con dispositivo. |
+| PASS | La suite Rust de integración no compilaba en Windows. | `tests/server.rs`, `tests/routing.rs` y `tests/p2p.rs` importaban `std::os::unix` sin una condición de plataforma. | Limitados a Linux; CI de Windows y Linux aprobada. |
+| PASS | Dos guardados simultáneos podían usar el mismo archivo temporal de configuración. | `atomic_json` usaba solo el PID en el nombre y abría con `truncate(true)`. | Contador por proceso, creación exclusiva y regresión concurrente aprobada en CI. |
+| PASS | La cola de reproducción Windows crecía con paquetes grandes antes de recortarse. | Se añadían todas las muestras y luego se eliminaban las sobrantes. | Recorte previo y test de capacidad/datos recientes aprobado en CI. Falta comprobar sonido en hardware. |
+| PASS | La vista previa de escritorio no compilaba. | Seguía llamando `set_peers` tras el cambio de nombre a `set_p2p_peers`. | Vista previa actualizada y compilada en CI. |
+| PASS | Android lint detectó accesos Wi-Fi Direct sin comprobación inmediata de permisos. | El permiso se solicitaba al iniciar, pero no se comprobaba en las llamadas asíncronas. | Comprobación antes de descubrir, consultar y conectar; lint aprobado en CI. |
+| BLOCKED | Android no reconectaba al enviar micrófono o audio interno. | El backoff solo se aplicaba a reproducción y el hilo de captura no estaba ligado al socket actual. | Backoff aplicado a los tres modos y compilación/lint aprobados; falta prueba de reconexión en dispositivo. |
+| BLOCKED | Al reiniciar audio Android, un hilo antiguo podía actuar sobre la nueva sesión o sobre una pista liberada. | El bucle comprobaba `running`, reutilizado por sesiones nuevas, y consultaba `currentTrack` dos veces. | Hilo asociado a su sesión y referencias locales a pista/grabador; falta prueba de cierre/reinicio en dispositivo. |
 | BLOCKED | No existe una línea base medida de latencia, CPU, RAM, batería ni estabilidad prolongada. | Este entorno no tiene un par de dispositivos de audio/red bajo control ni instrumentación de energía. | Ejecutar la matriz de hardware con Windows, Linux y Android antes de afirmar resultados. |
+| BLOCKED | Inventario de audio y red del Windows local. | `Get-CimInstance Win32_SoundDevice` y `Get-NetAdapter` devolvieron «Acceso denegado» en este entorno. | Comprobar dispositivos en una sesión Windows con acceso al sistema antes de probar audio o Wi-Fi Direct. |
 | BLOCKED | Wi‑Fi Direct Windows no está implementado. | La implementación actual usa NetworkManager en Linux y la UI de Windows oculta P2P. | Trabajo de fase 2; validar con adaptador Windows compatible y teléfono Android reales. |
+| BLOCKED | El workflow de release publica un APK de depuración. | `.github/workflows/linux-release.yml` usa `assembleDebug`; no hay firma de distribución configurada. | Definir y verificar el empaquetado oficial antes de publicar una versión estable. |
 
 ## Pruebas y evidencias
 
 | Estado | Comprobación | Evidencia |
 | --- | --- | --- |
-| PASS | Rust: formato, Clippy y suite de integración en Windows/Linux | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): ambos trabajos terminaron con éxito. |
-| PASS | Android: compilación, lint y pruebas unitarias | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): trabajo Android terminado con éxito. Quedan 20 avisos de lint por clasificar. |
-| BLOCKED | Binarios de prueba del mismo commit para validación real | CI ahora prepara artefactos temporales de Windows, Linux y Android; pendiente primera ejecución completa y pruebas en hardware. Son compilaciones de desarrollo, no instaladores oficiales. |
-| PASS | Sintaxis de scripts Python | `ast.parse` local sobre `app.py`, `server.py`, `install.py`, `packaging/build.py` y `packaging/make_windows_icon.py`. |
-| BLOCKED | Sesiones de audio reales, cambios de dispositivo, suspensión y reconexión | Requiere hardware y observación controlada. |
+| PASS | Rust: formato, Clippy, pruebas y compilación de binarios en Windows/Linux | [CI del commit `d246f5d`](https://github.com/joelbome30/reexaudio/actions/runs/48216962642): los tres trabajos terminaron con éxito. |
+| PASS | Android: compilación, lint y pruebas unitarias | [Misma CI](https://github.com/joelbome30/reexaudio/actions/runs/48216962642): trabajo Android terminado con éxito. Quedan 20 avisos de lint por clasificar. |
+| PASS | Artefactos temporales del mismo commit | [CI `48216962642`](https://github.com/joelbome30/reexaudio/actions/runs/48216962642): Windows, Linux y Android generados. ZIP Windows contiene ejecutables, instalador, licencias y APK; el APK incluido coincide por SHA-256 con el artefacto Android (`3b24e54393dc41a3…`). Compilaciones de desarrollo, sin validación funcional en hardware. |
+| PASS | Sintaxis de scripts Python y PowerShell | `ast.parse` local sobre `app.py`, `server.py`, `install.py`, `packaging/build.py` y `packaging/make_windows_icon.py`; parser de PowerShell sobre `packaging/Install-ReExAudio.ps1`. |
+| BLOCKED | Sesiones de audio reales, cambios de dispositivo, suspensión y reconexión | Requiere hardware y observación controlada; procedimiento reproducible en [docs/QA_HARDWARE.md](docs/QA_HARDWARE.md). |
 | BLOCKED | Fuzzing, estrés y sesiones prolongadas | Pendiente diseñar corpus y entorno reproducible. |
 
 ## Pendientes de fase 1
