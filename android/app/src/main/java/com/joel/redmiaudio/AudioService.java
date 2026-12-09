@@ -53,7 +53,7 @@ public class AudioService extends Service {
     private int bufferChunks;
     private int maxQueueChunks;
     private int profile;
-    private long session;
+    private volatile long session;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -130,16 +130,17 @@ public class AudioService extends Service {
             }
 
             @Override public void onMessage(WebSocket webSocket, ByteString bytes) {
-                if (activeSession != session || !running || !PLAY.equals(action)) return;
+                if (activeSession != session || !running || socket != webSocket || !PLAY.equals(action)) return;
                 while (queue.size() >= maxQueueChunks) queue.poll();
                 queue.offer(bytes.toByteArray());
             }
 
             @Override public void onFailure(WebSocket webSocket, Throwable error, Response response) {
-                if (activeSession == session && running) {
+                if (activeSession == session && running && socket == webSocket) {
                     Log.e("RedmiAudio", "Connection failed", error);
                     failed[0] = true;
-                    if (PLAY.equals(action) && schedulePlaybackReconnect(request, action, activeSession,
+                    socket = null;
+                    if (scheduleReconnect(request, action, activeSession,
                             reconnectAttempts, reconnectHandler)) return;
                     mode = "No se pudo conectar al PC";
                     connectionStatus = "No se pudo conectar al PC: " + error.getMessage();
@@ -147,9 +148,10 @@ public class AudioService extends Service {
                 }
             }
             @Override public void onClosed(WebSocket webSocket, int code, String reason) {
-                if (activeSession == session && running) {
+                if (activeSession == session && running && socket == webSocket) {
                     failed[0] = true;
-                    if (PLAY.equals(action) && schedulePlaybackReconnect(request, action, activeSession,
+                    socket = null;
+                    if (scheduleReconnect(request, action, activeSession,
                             reconnectAttempts, reconnectHandler)) return;
                     connectionStatus = "El PC cerró la conexión";
                     stopSelf();
@@ -158,13 +160,13 @@ public class AudioService extends Service {
         });
     }
 
-    private boolean schedulePlaybackReconnect(Request request, String action, long activeSession,
+    private boolean scheduleReconnect(Request request, String action, long activeSession,
                                                int[] attempts, Handler handler) {
         if (attempts[0] >= 5) return false;
         int attempt = ++attempts[0];
         long delay = Math.min(15000L, 1000L << (attempt - 1));
         connectionStatus = "Reconectando con el PC… (" + attempt + "/5)";
-        queue.clear();
+        if (PLAY.equals(action)) queue.clear();
         handler.postDelayed(() -> {
             if (activeSession == session && running) {
                 connectSocket(request, action, activeSession, attempts, handler);
@@ -283,9 +285,10 @@ public class AudioService extends Service {
     private void startCaptureWorker(WebSocket webSocket) {
         worker = new Thread(() -> {
             byte[] buffer = new byte[new int[]{960, 1920, 3840}[profile]];
-            while (running && recorder != null) {
+            while (running && socket == webSocket && recorder != null) {
                 int count = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
                 if (count <= 0) break;
+                if (!running || socket != webSocket) break;
                 if (webSocket.queueSize() < 262144) webSocket.send(ByteString.of(buffer, 0, count));
             }
         }, "RedmiAudioCapture");

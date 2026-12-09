@@ -13,6 +13,7 @@
 | FAIL | La cola de reproducción Windows crecía con paquetes grandes antes de recortarse. | Se añadían todas las muestras y luego se eliminaban las sobrantes. | Recortar antes de insertar y probar que la capacidad y los datos más recientes se conservan. Pendiente resultado de CI. |
 | FAIL | La vista previa de escritorio no compilaba. | Seguía llamando `set_peers` tras el cambio de nombre a `set_p2p_peers`. | Actualizar la vista previa; pendiente resultado de CI. |
 | FAIL | Android lint detectó accesos Wi-Fi Direct sin comprobación inmediata de permisos. | El permiso se solicitaba al iniciar, pero no se comprobaba en las llamadas asíncronas. | Comprobarlo antes de descubrir, consultar y conectar; pendiente resultado de CI. |
+| FAIL | Android no reconectaba al enviar micrófono o audio interno. | El backoff solo se aplicaba a reproducción y el hilo de captura no estaba ligado al socket actual. | Aplicar backoff a los tres modos y detener captura del socket anterior; pendiente CI y prueba con dispositivo. |
 | BLOCKED | No existe una línea base medida de latencia, CPU, RAM, batería ni estabilidad prolongada. | Este entorno no tiene un par de dispositivos de audio/red bajo control ni instrumentación de energía. | Ejecutar la matriz de hardware con Windows, Linux y Android antes de afirmar resultados. |
 | BLOCKED | Wi‑Fi Direct Windows no está implementado. | La implementación actual usa NetworkManager en Linux y la UI de Windows oculta P2P. | Trabajo de fase 2; validar con adaptador Windows compatible y teléfono Android reales. |
 
@@ -20,8 +21,8 @@
 
 | Estado | Comprobación | Evidencia |
 | --- | --- | --- |
-| FAIL | Rust: formato, Clippy y suite de integración en Windows/Linux | [Primer ciclo de CI](https://github.com/joelbome30/reexaudio/actions/runs/48213773346): formato Linux y Clippy Windows fallaron; correcciones en curso. Las pruebas no llegaron a ejecutarse. |
-| FAIL | Android: compilación, lint y pruebas unitarias | [Primer ciclo de CI](https://github.com/joelbome30/reexaudio/actions/runs/48213773346): el APK compiló, pero lint encontró 5 errores y 20 avisos. La suite unitaria no tiene un resultado válido todavía. |
+| PASS | Rust: formato, Clippy y suite de integración en Windows/Linux | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): ambos trabajos terminaron con éxito. |
+| PASS | Android: compilación, lint y pruebas unitarias | [CI del commit `74b3d18`](https://github.com/joelbome30/reexaudio/actions/runs/48215478209): trabajo Android terminado con éxito. Quedan 20 avisos de lint por clasificar. |
 | BLOCKED | Sesiones de audio reales, cambios de dispositivo, suspensión y reconexión | Requiere hardware y observación controlada. |
 | BLOCKED | Fuzzing, estrés y sesiones prolongadas | Pendiente diseñar corpus y entorno reproducible. |
 
