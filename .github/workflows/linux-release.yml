@@ -36,7 +36,6 @@ jobs:
           cp "$apk" "$release_apk"
           if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             args=("${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --generate-notes --title "ReExAudio ${RELEASE_TAG}")
-            if [[ "${RELEASE_TAG}" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
             gh release create "${args[@]}"
           fi
           gh release upload "${RELEASE_TAG}" "$release_apk" \

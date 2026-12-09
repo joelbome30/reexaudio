@@ -22,6 +22,5 @@ jobs:
               continue
             fi
             args=("$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "ReExAudio $tag")
-            if [[ "$tag" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
             gh release create "${args[@]}"
           done < <(git tag --list --sort=version:refname)
