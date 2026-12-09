@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="packaging/reexaudio.svg" width="180" alt="Logo de ReExAudio: dinosaurio con ondas de audio">
+  <img src="docs/images/logo-readme.svg" width="200" alt="Logo de ReExAudio: dinosaurio con ondas de audio">
   <h1>ReExAudio</h1>
   <p>Audio entre Windows, Linux y Android. Escucha el PC desde el teléfono o envía el micrófono y el audio del teléfono al PC.</p>
   <p><a href="https://github.com/joelbome30/reexaudio/releases"><strong>Descargas · Releases</strong></a> · <a href="https://github.com/joelbome30/reexaudio/releases/latest">Última versión</a></p>
