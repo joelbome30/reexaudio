@@ -2,39 +2,50 @@ name: Build and publish releases
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag to publish
+        required: true
+        type: string
 permissions:
   contents: write
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 jobs:
   android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Build Android APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug -PreleaseVersionName="${GITHUB_REF_NAME#v}" -PreleaseVersionCode="${GITHUB_RUN_NUMBER}"
+        run: ./gradlew --no-daemon assembleDebug -PreleaseVersionName="${RELEASE_TAG#v}" -PreleaseVersionCode="${GITHUB_RUN_NUMBER}"
       - name: Publish APK and create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$apk"
-          if ! gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            args=("${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --generate-notes --title "ReExAudio ${GITHUB_REF_NAME}")
-            if [[ "${GITHUB_REF_NAME}" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
+          if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            args=("${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --generate-notes --title "ReExAudio ${RELEASE_TAG}")
+            if [[ "${RELEASE_TAG}" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
             gh release create "${args[@]}"
           fi
-          gh release upload "${GITHUB_REF_NAME}" "$apk#ReExAudio-${GITHUB_REF_NAME#v}.apk" \
+          gh release upload "${RELEASE_TAG}" "$apk#ReExAudio-${RELEASE_TAG#v}.apk" \
             --repo "${GITHUB_REPOSITORY}" --clobber
   linux:
     needs: android
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build dependencies
         run: |
@@ -42,7 +53,7 @@ jobs:
           sudo apt-get install -y pkg-config libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev zstd python3-gi network-manager
       - name: Build Rust
         env:
-          REEXAUDIO_VERSION: ${{ github.ref_name }}
+          REEXAUDIO_VERSION: ${{ env.RELEASE_TAG }}
         run: cargo build --release --locked --bins -j 2
       - name: Download matching Android APK
         env:
@@ -50,7 +61,7 @@ jobs:
         run: |
           mkdir -p release-apk
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --pattern 'ReExAudio-*.apk' --dir release-apk && break
+            gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'ReExAudio-*.apk' --dir release-apk && break
             sleep 15
           done
           test -f release-apk/ReExAudio-*.apk
@@ -59,7 +70,7 @@ jobs:
           curl -fL --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o /tmp/appimagetool.AppImage
           chmod +x /tmp/appimagetool.AppImage
       - name: Build Linux installers
-        run: REEXAUDIO_VERSION="${GITHUB_REF_NAME#v}" python3 packaging/build.py --apk release-apk/ReExAudio-*.apk --appimagetool /tmp/appimagetool.AppImage
+        run: REEXAUDIO_VERSION="${RELEASE_TAG#v}" python3 packaging/build.py --apk release-apk/ReExAudio-*.apk --appimagetool /tmp/appimagetool.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
@@ -67,16 +78,18 @@ jobs:
       - name: Publish Linux installers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+        run: gh release upload "${RELEASE_TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
   windows:
     needs: android
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Windows app
         env:
-          REEXAUDIO_VERSION: ${{ github.ref_name }}
+          REEXAUDIO_VERSION: ${{ env.RELEASE_TAG }}
         run: cargo build --release --locked --bin reexaudio --bin reexaudio-server
       - name: Download Android APK
         env:
@@ -84,7 +97,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
-          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern 'ReExAudio-*.apk' --dir package
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern 'ReExAudio-*.apk' --dir package
           $apk = Get-ChildItem package -Filter '*.apk' | Select-Object -First 1
           if (-not $apk) { throw 'No se encontró el APK de Android' }
           Rename-Item -LiteralPath $apk.FullName -NewName app.apk
@@ -95,7 +108,7 @@ jobs:
           Copy-Item target/release/reexaudio-server.exe package/
           Copy-Item packaging/README-Windows.txt package/
           Copy-Item THIRD_PARTY.md package/
-          $name = "ReExAudio-$($env:GITHUB_REF_NAME)-windows-x64.zip"
+          $name = "ReExAudio-$($env:RELEASE_TAG)-windows-x64.zip"
           Compress-Archive -Path package/* -DestinationPath $name
       - uses: actions/upload-artifact@v4
         with:
@@ -108,4 +121,4 @@ jobs:
         run: |
           $archive = Get-ChildItem 'ReExAudio-*-windows-x64.zip' | Select-Object -First 1
           if (-not $archive) { throw 'No se encontró el paquete Windows' }
-          gh release upload $env:GITHUB_REF_NAME $archive.FullName --repo $env:GITHUB_REPOSITORY --clobber
+          gh release upload $env:RELEASE_TAG $archive.FullName --repo $env:GITHUB_REPOSITORY --clobber
