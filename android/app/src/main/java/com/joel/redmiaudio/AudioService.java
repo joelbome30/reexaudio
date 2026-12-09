@@ -45,6 +45,7 @@ public class AudioService extends Service {
     private volatile boolean running;
     private volatile WebSocket socket;
     private volatile Thread worker;
+    private volatile long playbackWorkerSession = -1;
     private volatile AudioRecord recorder;
     private volatile MediaProjection projection;
     private PowerManager.WakeLock wakeLock;
@@ -224,19 +225,29 @@ public class AudioService extends Service {
     }
 
     private void startPlaybackWorker() {
-        if (worker != null && worker.isAlive()) return;
+        long activeSession = session;
+        if (worker != null && worker.isAlive() && playbackWorkerSession == activeSession) return;
+        Thread previous = worker;
+        if (previous != null) previous.interrupt();
+        playbackWorkerSession = activeSession;
         worker = new Thread(() -> {
             try {
                 boolean prebuffering = true;
-                while (running) {
+                while (running && activeSession == session) {
                     if (prebuffering && queue.size() < bufferChunks) {
                         Thread.sleep(5);
                         continue;
                     }
                     prebuffering = false;
                     byte[] data = queue.poll(100, TimeUnit.MILLISECONDS);
-                    if (data != null && currentTrack != null) {
-                        currentTrack.write(data, 0, data.length, AudioTrack.WRITE_BLOCKING);
+                    AudioTrack track = currentTrack;
+                    if (data != null && track != null && activeSession == session) {
+                        int written = track.write(data, 0, data.length, AudioTrack.WRITE_BLOCKING);
+                        if (written < 0 && activeSession == session) {
+                            connectionStatus = "Error de reproducción: " + written;
+                            stopSelf();
+                            break;
+                        }
                     } else if (data == null) {
                         prebuffering = true;
                     }
@@ -283,13 +294,27 @@ public class AudioService extends Service {
     }
 
     private void startCaptureWorker(WebSocket webSocket) {
+        AudioRecord activeRecorder = recorder;
+        Thread previous = worker;
+        if (previous != null) previous.interrupt();
         worker = new Thread(() -> {
             byte[] buffer = new byte[new int[]{960, 1920, 3840}[profile]];
-            while (running && socket == webSocket && recorder != null) {
-                int count = recorder.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
-                if (count <= 0) break;
-                if (!running || socket != webSocket) break;
-                if (webSocket.queueSize() < 262144) webSocket.send(ByteString.of(buffer, 0, count));
+            try {
+                while (running && socket == webSocket && activeRecorder != null) {
+                    int count = activeRecorder.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
+                    if (count <= 0) break;
+                    if (!running || socket != webSocket) break;
+                    if (webSocket.queueSize() < 262144
+                            && !webSocket.send(ByteString.of(buffer, 0, count))) {
+                        webSocket.cancel();
+                        break;
+                    }
+                }
+            } catch (IllegalStateException error) {
+                if (running && socket == webSocket) {
+                    Log.e("RedmiAudio", "Audio capture stopped unexpectedly", error);
+                    webSocket.cancel();
+                }
             }
         }, "RedmiAudioCapture");
         worker.start();
