@@ -27,7 +27,7 @@ Son objetivos de búfer, no la latencia total. El audio es PCM a 48 kHz. **Envia
 
 Descarga el ZIP de Windows, los paquetes Linux y el APK desde [GitHub Releases](https://github.com/joelbome30/reexaudio/releases). También puedes descargar el APK desde el enlace de emparejamiento cuando el servidor está activo.
 
-La versión 0.3.8 beta está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.8-beta).
+La versión 0.3.9 está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.9).
 
 ## Compilar
 
