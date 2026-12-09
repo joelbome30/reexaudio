@@ -288,6 +288,7 @@ mod tests {
     #[test]
     fn large_packet_keeps_only_the_newest_samples() {
         let mut queue = VecDeque::with_capacity(MAX_QUEUED_SAMPLES);
+        let capacity = queue.capacity();
         queue.extend([1, 2, 3]);
         let bytes = (0..MAX_QUEUED_SAMPLES + 100)
             .flat_map(|sample| (sample as i16).to_le_bytes())
@@ -296,6 +297,6 @@ mod tests {
         assert_eq!(queue.len(), MAX_QUEUED_SAMPLES);
         assert_eq!(queue.front(), Some(&(100_i16)));
         assert_eq!(queue.back(), Some(&((MAX_QUEUED_SAMPLES + 99) as i16)));
-        assert_eq!(queue.capacity(), MAX_QUEUED_SAMPLES);
+        assert_eq!(queue.capacity(), capacity);
     }
 }

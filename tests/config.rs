@@ -13,7 +13,10 @@ impl Serialize for Failing {
 fn saves_new_and_existing_config() {
     let dir = tempfile::tempdir().unwrap();
     let state = State::at(dir.path().join("state")).unwrap();
-    let mut config = Config { volume: 80, ..Config::default() };
+    let mut config = Config {
+        volume: 80,
+        ..Config::default()
+    };
     state.save(&config).unwrap();
     assert_eq!(state.config().unwrap().volume, 80);
 
@@ -26,7 +29,10 @@ fn saves_new_and_existing_config() {
 fn serialization_failure_does_not_destroy_existing_config() {
     let dir = tempfile::tempdir().unwrap();
     let state = State::at(dir.path().join("state")).unwrap();
-    let config = Config { volume: 90, ..Config::default() };
+    let config = Config {
+        volume: 90,
+        ..Config::default()
+    };
     state.save(&config).unwrap();
 
     let result = reexaudio::config::atomic_json(&state.dir.join("config.json"), &Failing);
@@ -42,7 +48,10 @@ fn concurrent_saves_do_not_share_a_temporary_file() {
         .map(|index| {
             let state = state.clone();
             std::thread::spawn(move || {
-                let config = Config { volume: 50 + index, ..Config::default() };
+                let config = Config {
+                    volume: 50 + index,
+                    ..Config::default()
+                };
                 state.save(&config).unwrap();
             })
         })
