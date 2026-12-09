@@ -32,12 +32,14 @@ jobs:
         run: |
           apk="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$apk"
+          release_apk="ReExAudio-${RELEASE_TAG#v}.apk"
+          cp "$apk" "$release_apk"
           if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             args=("${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --generate-notes --title "ReExAudio ${RELEASE_TAG}")
             if [[ "${RELEASE_TAG}" =~ (beta|alpha|rc|preview) ]]; then args+=(--prerelease); fi
             gh release create "${args[@]}"
           fi
-          gh release upload "${RELEASE_TAG}" "$apk#ReExAudio-${RELEASE_TAG#v}.apk" \
+          gh release upload "${RELEASE_TAG}" "$release_apk" \
             --repo "${GITHUB_REPOSITORY}" --clobber
   linux:
     needs: android
