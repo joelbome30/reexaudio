@@ -241,6 +241,50 @@ async fn phone_audio_is_exact_and_process_exits_on_shutdown() {
     assert_reaped(&dir.path().join("playback.pid")).await;
 }
 #[tokio::test]
+async fn pc_microphone_stream_is_mono_and_uses_default_input() {
+    let (dir, server, address, task) = fixture().await;
+    let (mut socket, _) = connect_async(format!(
+        "ws://{address}/{}/microphone?profile=performance",
+        server.state.token
+    ))
+    .await
+    .unwrap();
+    let audio = timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(Ok(Message::Binary(bytes))) = socket.next().await {
+                break bytes;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(audio.len(), Profile::Performance.audio().2 / 2);
+    let args = String::from_utf8(wait_file(&dir.path().join("capture.args")).await).unwrap();
+    assert!(args.contains("--device=@DEFAULT_SOURCE@"));
+    assert!(args.contains("--channels=1"));
+    socket.close(None).await.unwrap();
+    shutdown(server, task).await;
+}
+
+#[tokio::test]
+async fn pc_stereo_stream_reaches_selected_speakers() {
+    let (dir, server, address, task) = fixture().await;
+    let (mut socket, _) = connect_async(format!(
+        "ws://{address}/{}/send-stereo",
+        server.state.token
+    ))
+    .await
+    .unwrap();
+    let pcm = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    socket.send(Message::Binary(pcm.clone().into())).await.unwrap();
+    assert_eq!(wait_file(&dir.path().join("received.pcm")).await, pcm);
+    let args = String::from_utf8(wait_file(&dir.path().join("playback.args")).await).unwrap();
+    assert!(args.contains("--device=physical-test"));
+    assert!(args.contains("--channels=2"));
+    socket.close(None).await.unwrap();
+    shutdown(server, task).await;
+}
+#[tokio::test]
 async fn missing_output_and_wrong_token_reject_before_upgrade() {
     let (_dir, server, address, task) = fixture().await;
     let mut config = server.state.config().unwrap();
@@ -248,7 +292,9 @@ async fn missing_output_and_wrong_token_reject_before_upgrade() {
     server.state.save(&config).unwrap();
     for (path, status) in [
         (format!("/{}/send", server.state.token), 409),
+        (format!("/{}/send-stereo", server.state.token), 409),
         ("/invalid/listen".into(), 404),
+        ("/invalid/microphone".into(), 404),
     ] {
         let result = connect_async(format!("ws://{address}{path}")).await;
         assert!(

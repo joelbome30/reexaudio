@@ -121,7 +121,7 @@ async fn endpoint(
         )
             .into_response();
     }
-    if endpoint != "listen" && endpoint != "send" {
+    if !matches!(endpoint.as_str(), "listen" | "microphone" | "send" | "send-stereo") {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Ok(ws) = ws else {
@@ -145,7 +145,9 @@ async fn endpoint(
         .as_deref()
         .map(Profile::from_name)
         .unwrap_or(cfg.profile);
-    if endpoint == "send" && (cfg.reverse_sink.is_empty() || cfg.reverse_sink == crate::VIRTUAL) {
+    if matches!(endpoint.as_str(), "send" | "send-stereo")
+        && (cfg.reverse_sink.is_empty() || cfg.reverse_sink == crate::VIRTUAL)
+    {
         return (
             StatusCode::CONFLICT,
             "Selecciona una salida física en el PC",
@@ -168,7 +170,7 @@ async fn endpoint(
                 profile,
                 &cfg.reverse_sink,
                 server.cancel.clone(),
-                if endpoint == "listen" {
+                if matches!(endpoint.as_str(), "listen" | "microphone") {
                     &server.capture_program
                 } else {
                     &server.playback_program
@@ -202,13 +204,14 @@ async fn stream(
     program: &std::path::Path,
 ) -> Result<()> {
     let (capture, playback, chunk_size) = profile.audio();
-    let listening = direction == "listen";
+    let listening = matches!(direction, "listen" | "microphone");
+    let channels = if matches!(direction, "listen" | "send-stereo") { 2 } else { 1 };
     let mut cmd = Command::new(program);
     cmd.args(["--format=s16le", "--rate=48000", "--raw"]);
     if listening {
         cmd.args([
-            "--device=redmi_phone.monitor",
-            "--channels=2",
+            if direction == "microphone" { "--device=@DEFAULT_SOURCE@" } else { "--device=redmi_phone.monitor" },
+            &format!("--channels={channels}"),
             &format!("--latency-msec={capture}"),
         ])
         .stdout(Stdio::piped())
@@ -217,7 +220,7 @@ async fn stream(
         cmd.args([
             "--playback",
             &format!("--device={sink}"),
-            "--channels=1",
+            &format!("--channels={channels}"),
             &format!("--latency-msec={playback}"),
         ])
         .stdin(Stdio::piped())
@@ -230,7 +233,7 @@ async fn stream(
         .context("No se pudo abrir el audio")?;
     let mut input = child.stdin.take();
     let mut output = child.stdout.take();
-    let mut buffer = vec![0; chunk_size];
+    let mut buffer = vec![0; if direction == "microphone" { chunk_size / 2 } else { chunk_size }];
     let mut filled = 0;
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
@@ -249,7 +252,7 @@ async fn stream(
                         }
                         Some(Ok(Message::Pong(_))) => last_seen = Instant::now(),
                         Some(Ok(Message::Binary(data))) if !listening => {
-                            if data.len() % 2 != 0 { bail!("PCM mono s16le incompleto"); }
+                            if data.len() % (channels * 2) != 0 { bail!("PCM s16le incompleto"); }
                             last_seen = Instant::now();
                             timeout(WRITE_TIMEOUT, input.as_mut().unwrap().write_all(&data)).await
                                 .context("La salida de audio no responde")??;
@@ -334,9 +337,13 @@ async fn stream_windows(
     volume: u16,
     cancel: CancellationToken,
 ) -> Result<()> {
-    let listening = direction == "listen";
+    let listening = matches!(direction, "listen" | "microphone");
     let mut capture = if listening {
-        Some(crate::audio_windows::Capture::start(volume)?)
+        Some(if direction == "microphone" {
+            crate::audio_windows::Capture::start_microphone(volume)?
+        } else {
+            crate::audio_windows::Capture::start(volume)?
+        })
     } else {
         None
     };
@@ -345,7 +352,8 @@ async fn stream_windows(
     } else {
         Some(crate::audio_windows::Playback::start(sink)?)
     };
-    let (_, _, chunk_size) = profile.audio();
+    let (_, _, base_chunk_size) = profile.audio();
+    let chunk_size = if direction == "microphone" { base_chunk_size / 2 } else { base_chunk_size };
     let mut pending = Vec::with_capacity(chunk_size * 2);
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
@@ -364,7 +372,11 @@ async fn stream_windows(
                         Some(Ok(Message::Pong(_))) => last_seen = Instant::now(),
                         Some(Ok(Message::Binary(data))) if !listening => {
                             last_seen = Instant::now();
-                            playback.as_ref().unwrap().enqueue(&data)?;
+                            if direction == "send-stereo" {
+                                playback.as_ref().unwrap().enqueue_stereo(&data)?;
+                            } else {
+                                playback.as_ref().unwrap().enqueue(&data)?;
+                            }
                         }
                         Some(Ok(_)) => {},
                         Some(Err(e)) => return Err(e.into()),

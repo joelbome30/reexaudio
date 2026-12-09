@@ -2,7 +2,7 @@ name: Quality baseline
 
 on:
   push:
-    branches: [main, stabilize-0.3.9]
+    branches: [main, stabilize-0.3.9, phase2-4.0.0-dev]
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +32,7 @@ jobs:
           path: |
             target/debug/reexaudio
             target/debug/reexaudio-server
+            target/debug/reexaudio-peer
           retention-days: 7
 
   windows:
@@ -54,6 +55,7 @@ jobs:
           New-Item -ItemType Directory -Force smoke | Out-Null
           Copy-Item target/debug/reexaudio.exe smoke/
           Copy-Item target/debug/reexaudio-server.exe smoke/
+          Copy-Item target/debug/reexaudio-peer.exe smoke/
           Copy-Item packaging/README-Windows.txt smoke/
           Copy-Item packaging/Install-ReExAudio.ps1 smoke/
           Copy-Item THIRD_PARTY.md smoke/

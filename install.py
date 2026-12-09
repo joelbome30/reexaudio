@@ -56,7 +56,7 @@ StartupWMClass=reexaudio
     if args.dry_run:
         print(unit + "\n" + desktop)
         return
-    binaries = [args.bin_dir / name for name in ("reexaudio", "reexaudio-server")]
+    binaries = [args.bin_dir / name for name in ("reexaudio", "reexaudio-server", "reexaudio-peer")]
     if any(not path.is_file() for path in binaries):
         parser.error("Faltan los binarios. Ejecuta cargo build --release --locked -j 2 primero.")
     targets = [destination / source.name for source in binaries]

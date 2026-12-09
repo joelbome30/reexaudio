@@ -29,6 +29,16 @@ Descarga el ZIP de Windows, los paquetes Linux y el APK desde [GitHub Releases](
 
 La versión 0.3.9 está en [Releases](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.9).
 
+### PC a PC en desarrollo (rama `phase2-4.0.0-dev`)
+
+Inicia ReExAudio en el PC que recibirá la conexión y usa su enlace de emparejamiento en el otro PC, cambiando `http://` por `ws://`. El cliente `reexaudio-peer` acepta los modos `receive-desktop`, `receive-microphone`, `send-desktop`, `send-microphone` y `duplex`. Por ejemplo:
+
+```text
+reexaudio-peer ws://192.168.1.20:53317/TOKEN duplex
+```
+
+`duplex` escucha el escritorio remoto y envía el micrófono local; evita recapturar por software el sonido recibido. En Linux, elige una salida física en la aplicación antes de escuchar. Es una interfaz CLI preliminar: aún no incluye descubrimiento automático, reconexión ni dispositivos de audio virtuales del sistema.
+
 ## Compilar
 
 ### Windows

@@ -10,8 +10,8 @@ android {
         applicationId 'com.joel.redmiaudio'
         minSdk 29
         targetSdk 34
-        versionCode providers.gradleProperty('releaseVersionCode').map { it.toInteger() }.getOrElse(14)
-        versionName providers.gradleProperty('releaseVersionName').getOrElse('0.3.9')
+        versionCode providers.gradleProperty('releaseVersionCode').map { it.toInteger() }.getOrElse(15)
+        versionName providers.gradleProperty('releaseVersionName').getOrElse('4.0.0-dev')
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

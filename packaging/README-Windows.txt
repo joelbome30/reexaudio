@@ -19,3 +19,6 @@ Windows guarda su configuración en %LOCALAPPDATA%\ReExAudio.
 
 Wi-Fi Direct aún no está disponible en Windows. Usa la opción Wi-Fi local.
 reexaudio-server.exe permite iniciar solo el servidor desde una terminal.
+reexaudio-peer.exe permite conectar dos PC con el enlace de emparejamiento:
+  reexaudio-peer.exe ws://IP:53317/TOKEN duplex
+Modos: receive-desktop, receive-microphone, send-desktop, send-microphone, duplex.

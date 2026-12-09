@@ -35,7 +35,7 @@ def copy(source, target, executable=False):
 
 
 def stage(root, binaries, apk):
-    for name in ('reexaudio', 'reexaudio-server'):
+    for name in ('reexaudio', 'reexaudio-server', 'reexaudio-peer'):
         copy(binaries / name, root / 'usr/bin' / name, True)
     copy(apk, root / 'usr/lib/reexaudio/app.apk')
     copy(ROOT / 'THIRD_PARTY.md', root / 'usr/share/doc/reexaudio/THIRD_PARTY.md')
@@ -147,7 +147,7 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT / 'dist')
     parser.add_argument('--appimagetool', type=Path)
     args = parser.parse_args()
-    for file in [args.bin_dir / 'reexaudio', args.bin_dir / 'reexaudio-server', args.apk]:
+    for file in [args.bin_dir / 'reexaudio', args.bin_dir / 'reexaudio-server', args.bin_dir / 'reexaudio-peer', args.apk]:
         if not file.is_file(): parser.error(f'Falta {file}')
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:

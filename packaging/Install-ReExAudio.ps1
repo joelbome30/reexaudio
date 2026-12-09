@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $package = Split-Path -Parent $MyInvocation.MyCommand.Path
 $destination = Join-Path $env:LOCALAPPDATA 'Programs\ReExAudio'
-$files = @('reexaudio.exe', 'reexaudio-server.exe', 'app.apk', 'README-Windows.txt', 'THIRD_PARTY.md')
+$files = @('reexaudio.exe', 'reexaudio-server.exe', 'reexaudio-peer.exe', 'app.apk', 'README-Windows.txt', 'THIRD_PARTY.md')
 
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $package $file) -PathType Leaf)) {

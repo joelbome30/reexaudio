@@ -1,0 +1,246 @@
+//! Desktop client for the existing token-authenticated WebSocket audio transport.
+use crate::config::{Profile, State};
+use anyhow::{Context, Result, bail};
+use futures_util::{SinkExt, StreamExt};
+use std::time::Duration;
+use tokio::time::{Instant, interval, timeout};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+#[cfg(target_os = "linux")]
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, process::{Child, ChildStdin, ChildStdout, Command}};
+
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+const PEER_TIMEOUT: Duration = Duration::from_secs(35);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Source {
+    Desktop,
+    Microphone,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    Receive(Source),
+    Send(Source),
+    Duplex,
+}
+
+pub fn endpoint(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Receive(Source::Desktop) | Mode::Duplex => "listen",
+        Mode::Receive(Source::Microphone) => "microphone",
+        Mode::Send(Source::Desktop) => "send-stereo",
+        Mode::Send(Source::Microphone) => "send",
+    }
+}
+
+pub fn peer_url(base: &str, endpoint: &str, profile: Profile) -> Result<String> {
+    let base = base.trim_end_matches('/');
+    if !(base.starts_with("ws://") || base.starts_with("wss://"))
+        || base.contains('?')
+        || base.contains('#')
+        || base.split('/').count() != 4
+        || base.ends_with('/')
+    {
+        bail!("Usa ws://IP:53317/TOKEN o wss://HOST/TOKEN");
+    }
+    Ok(format!("{base}/{endpoint}?profile={}", profile.name()))
+}
+
+pub async fn run(base: &str, mode: Mode, profile: Profile) -> Result<()> {
+    let cfg = State::load()?.config()?;
+    if mode == Mode::Duplex {
+        // A microphone source cannot recapture the received speaker signal.
+        tokio::try_join!(
+            receive(base, Source::Desktop, profile, &cfg.reverse_sink),
+            send(base, Source::Microphone, profile),
+        )?;
+    } else {
+        match mode {
+            Mode::Receive(source) => receive(base, source, profile, &cfg.reverse_sink).await?,
+            Mode::Send(source) => send(base, source, profile).await?,
+            Mode::Duplex => unreachable!(),
+        }
+    }
+    Ok(())
+}
+
+async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> Result<()> {
+    let route = endpoint(Mode::Receive(source));
+    let url = peer_url(base, route, profile)?;
+    let (mut socket, _) = connect_async(&url).await.context("No se pudo conectar al otro PC")?;
+    let channels = if source == Source::Desktop { 2 } else { 1 };
+    let mut playback = LocalPlayback::open(output, channels, profile).await?;
+    let mut heartbeat = interval(Duration::from_secs(10));
+    let mut last_seen = Instant::now();
+    loop {
+        tokio::select! {
+            message = socket.next() => match message {
+                Some(Ok(Message::Binary(bytes))) => {
+                    if !bytes.len().is_multiple_of(channels * 2) {
+                        bail!("El PC remoto envió PCM incompleto");
+                    }
+                    last_seen = Instant::now();
+                    playback.write(&bytes).await?;
+                }
+                Some(Ok(Message::Close(_))) | None => bail!("El PC remoto cerró el audio"),
+                Some(Ok(_)) => last_seen = Instant::now(),
+                Some(Err(error)) => return Err(error.into()),
+            },
+            _ = heartbeat.tick() => {
+                if last_seen.elapsed() > PEER_TIMEOUT { bail!("El PC remoto dejó de responder"); }
+                timeout(WRITE_TIMEOUT, socket.send(Message::Ping(Vec::new().into()))).await??;
+            }
+        }
+    }
+}
+
+async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
+    let route = endpoint(Mode::Send(source));
+    let url = peer_url(base, route, profile)?;
+    let (mut socket, _) = connect_async(&url).await.context("No se pudo conectar al otro PC")?;
+    let mut capture = LocalCapture::open(source, profile).await?;
+    let mut heartbeat = interval(Duration::from_secs(10));
+    let mut last_seen = Instant::now();
+    loop {
+        tokio::select! {
+            data = capture.read() => {
+                let data = data?;
+                timeout(WRITE_TIMEOUT, socket.send(Message::Binary(data.into()))).await??;
+            }
+            message = socket.next() => match message {
+                Some(Ok(Message::Close(_))) | None => bail!("El PC remoto cerró el audio"),
+                Some(Ok(_)) => last_seen = Instant::now(),
+                Some(Err(error)) => return Err(error.into()),
+            },
+            _ = heartbeat.tick() => {
+                if last_seen.elapsed() > PEER_TIMEOUT { bail!("El PC remoto dejó de responder"); }
+                timeout(WRITE_TIMEOUT, socket.send(Message::Ping(Vec::new().into()))).await??;
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct LocalCapture {
+    _child: Child,
+    stdout: ChildStdout,
+    chunk: Vec<u8>,
+}
+
+#[cfg(target_os = "linux")]
+impl LocalCapture {
+    async fn open(source: Source, profile: Profile) -> Result<Self> {
+        let (capture, _, size) = profile.audio();
+        let (device, channels, chunk) = match source {
+            Source::Desktop => ("redmi_phone.monitor", 2, size),
+            Source::Microphone => ("@DEFAULT_SOURCE@", 1, size / 2),
+        };
+        let mut child = Command::new("parec")
+            .args(["--raw", "--format=s16le", "--rate=48000"])
+            .arg(format!("--device={device}"))
+            .arg(format!("--channels={channels}"))
+            .arg(format!("--latency-msec={capture}"))
+            .stdout(Stdio::piped())
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .context("No se pudo abrir la captura local")?;
+        let stdout = child.stdout.take().context("No se abrió la captura")?;
+        Ok(Self { _child: child, stdout, chunk: vec![0; chunk] })
+    }
+
+    async fn read(&mut self) -> Result<Vec<u8>> {
+        self.stdout.read_exact(&mut self.chunk).await.context("La captura local terminó")?;
+        Ok(self.chunk.clone())
+    }
+}
+
+#[cfg(windows)]
+struct LocalCapture(crate::audio_windows::Capture);
+
+#[cfg(windows)]
+impl LocalCapture {
+    async fn open(source: Source, _profile: Profile) -> Result<Self> {
+        Ok(Self(match source {
+            Source::Desktop => crate::audio_windows::Capture::start(100)?,
+            Source::Microphone => crate::audio_windows::Capture::start_microphone(100)?,
+        }))
+    }
+
+    async fn read(&mut self) -> Result<Vec<u8>> {
+        self.0.recv().await.context("La captura local terminó")
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct LocalPlayback {
+    _child: Child,
+    stdin: ChildStdin,
+}
+
+#[cfg(target_os = "linux")]
+impl LocalPlayback {
+    async fn open(output: &str, channels: usize, profile: Profile) -> Result<Self> {
+        if output.is_empty() || output == crate::VIRTUAL {
+            bail!("Selecciona una salida física en Ajustes antes de escuchar otro PC");
+        }
+        let (_, playback, _) = profile.audio();
+        let mut child = Command::new("pacat")
+            .args(["--playback", "--raw", "--format=s16le", "--rate=48000"])
+            .arg(format!("--device={output}"))
+            .arg(format!("--channels={channels}"))
+            .arg(format!("--latency-msec={playback}"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .context("No se pudo abrir el altavoz local")?;
+        let stdin = child.stdin.take().context("No se abrió la salida")?;
+        Ok(Self { _child: child, stdin })
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        timeout(WRITE_TIMEOUT, self.stdin.write_all(bytes)).await.context("El altavoz local no responde")??;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+struct LocalPlayback {
+    device: crate::audio_windows::Playback,
+    channels: usize,
+}
+
+#[cfg(windows)]
+impl LocalPlayback {
+    async fn open(output: &str, channels: usize, _profile: Profile) -> Result<Self> {
+        Ok(Self { device: crate::audio_windows::Playback::start(output)?, channels })
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.channels == 2 { self.device.enqueue_stereo(bytes) } else { self.device.enqueue(bytes) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoints_preserve_android_routes() {
+        assert_eq!(endpoint(Mode::Receive(Source::Desktop)), "listen");
+        assert_eq!(endpoint(Mode::Send(Source::Microphone)), "send");
+        assert_eq!(endpoint(Mode::Receive(Source::Microphone)), "microphone");
+        assert_eq!(endpoint(Mode::Send(Source::Desktop)), "send-stereo");
+    }
+
+    #[test]
+    fn peer_url_requires_host_and_token() {
+        assert_eq!(peer_url("ws://127.0.0.1:53317/secret", "listen", Profile::Balanced).unwrap(), "ws://127.0.0.1:53317/secret/listen?profile=balanced");
+        assert!(peer_url("http://127.0.0.1:53317/secret", "listen", Profile::Balanced).is_err());
+        assert!(peer_url("ws://127.0.0.1:53317", "listen", Profile::Balanced).is_err());
+    }
+}

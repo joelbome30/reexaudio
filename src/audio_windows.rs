@@ -39,6 +39,7 @@ pub fn default_output() -> Option<String> {
 struct CaptureConverter {
     rate: f64,
     channels: usize,
+    wire_channels: usize,
     input_frames: u64,
     next_output: f64,
     previous: [f32; 2],
@@ -46,7 +47,7 @@ struct CaptureConverter {
 
 impl CaptureConverter {
     fn convert<T: Copy>(&mut self, data: &[T], sample: impl Fn(T) -> f32) -> Vec<u8> {
-        let mut pcm = Vec::with_capacity(data.len() * 4 / self.channels);
+        let mut pcm = Vec::with_capacity(data.len() * self.wire_channels * 2 / self.channels);
         let volume = CAPTURE_VOLUME.load(Ordering::Relaxed) as f32 / 100.0;
         for frame in data.chunks_exact(self.channels) {
             let left = sample(frame[0]);
@@ -62,7 +63,12 @@ impl CaptureConverter {
                 } else {
                     (self.next_output - (position - 1.0)).clamp(0.0, 1.0) as f32
                 };
-                for (before, now) in self.previous.into_iter().zip([left, right]) {
+                for channel in 0..self.wire_channels {
+                    let (before, now) = if self.wire_channels == 1 {
+                        ((self.previous[0] + self.previous[1]) * 0.5, (left + right) * 0.5)
+                    } else {
+                        (self.previous[channel], [left, right][channel])
+                    };
                     let value = ((before + (now - before) * mix) * volume).clamp(-1.0, 1.0);
                     pcm.extend_from_slice(&((value * i16::MAX as f32) as i16).to_le_bytes());
                 }
@@ -82,11 +88,26 @@ pub struct Capture {
 
 impl Capture {
     pub fn start(volume: u16) -> Result<Self> {
-        set_volume(volume);
         let device = cpal::default_host()
             .default_output_device()
             .context("Windows no tiene una salida de audio predeterminada")?;
-        let supported = device.default_output_config()?;
+        Self::start_device(device, volume, 2)
+    }
+
+    pub fn start_microphone(volume: u16) -> Result<Self> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .context("Windows no tiene un micrófono predeterminado")?;
+        Self::start_device(device, volume, 1)
+    }
+
+    fn start_device(device: cpal::Device, volume: u16, wire_channels: usize) -> Result<Self> {
+        set_volume(volume);
+        let supported = if wire_channels == 1 {
+            device.default_input_config()?
+        } else {
+            device.default_output_config()?
+        };
         let config = supported.config();
         let channels = config.channels as usize;
         if channels == 0 {
@@ -96,6 +117,7 @@ impl Capture {
         let converter = CaptureConverter {
             rate: config.sample_rate as f64,
             channels,
+            wire_channels,
             input_frames: 0,
             next_output: 0.0,
             previous: [0.0; 2],
@@ -271,6 +293,22 @@ impl Playback {
         enqueue_pcm(&mut audio.queue, bytes);
         Ok(())
     }
+
+    pub fn enqueue_stereo(&self, bytes: &[u8]) -> Result<()> {
+        self.enqueue(&downmix_stereo(bytes)?)
+    }
+}
+
+fn downmix_stereo(bytes: &[u8]) -> Result<Vec<u8>> {
+        if !bytes.len().is_multiple_of(4) {
+            bail!("PCM estéreo s16le incompleto");
+        }
+        let mono = bytes.chunks_exact(4).flat_map(|frame| {
+            let left = i16::from_le_bytes([frame[0], frame[1]]) as i32;
+            let right = i16::from_le_bytes([frame[2], frame[3]]) as i32;
+            ((left + right) / 2) as i16
+        }).flat_map(i16::to_le_bytes).collect::<Vec<_>>();
+        Ok(mono)
 }
 
 fn enqueue_pcm(queue: &mut VecDeque<i16>, bytes: &[u8]) {
@@ -298,5 +336,18 @@ mod tests {
         assert_eq!(queue.front(), Some(&(100_i16)));
         assert_eq!(queue.back(), Some(&((MAX_QUEUED_SAMPLES + 99) as i16)));
         assert_eq!(queue.capacity(), capacity);
+    }
+
+    #[test]
+    fn stereo_downmix_preserves_frame_alignment_and_avoids_overflow() {
+        let pcm = [i16::MAX, i16::MAX, i16::MIN, i16::MAX]
+            .into_iter()
+            .flat_map(i16::to_le_bytes)
+            .collect::<Vec<_>>();
+        let mixed = downmix_stereo(&pcm).unwrap();
+        assert_eq!(mixed.len(), 4);
+        assert_eq!(i16::from_le_bytes([mixed[0], mixed[1]]), i16::MAX);
+        assert_eq!(i16::from_le_bytes([mixed[2], mixed[3]]), 0);
+        assert!(downmix_stereo(&pcm[..3]).is_err());
     }
 }

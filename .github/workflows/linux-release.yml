@@ -96,7 +96,7 @@ jobs:
       - name: Build Windows app
         env:
           REEXAUDIO_VERSION: ${{ env.RELEASE_TAG }}
-        run: cargo build --release --locked --bin reexaudio --bin reexaudio-server
+        run: cargo build --release --locked --bin reexaudio --bin reexaudio-server --bin reexaudio-peer
       - name: Download Android APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,6 +112,7 @@ jobs:
         run: |
           Copy-Item target/release/reexaudio.exe package/
           Copy-Item target/release/reexaudio-server.exe package/
+          Copy-Item target/release/reexaudio-peer.exe package/
           Copy-Item packaging/README-Windows.txt package/
           Copy-Item packaging/Install-ReExAudio.ps1 package/
           Copy-Item THIRD_PARTY.md package/

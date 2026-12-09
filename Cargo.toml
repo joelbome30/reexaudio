@@ -1,6 +1,6 @@
 [package]
 name = "reexaudio"
-version = "0.3.9"
+version = "4.0.0-dev"
 edition = "2024"
 rust-version = "1.92"
 build = "build.rs"
@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "fs", "time", "sync", "signal"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
+tokio-tungstenite = "0.29"
 slint = { version = "=1.18.1", optional = true, default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "accessibility"] }
 qrcode = { version = "0.14", optional = true, default-features = false }
 
@@ -31,7 +32,6 @@ getrandom = "0.3"
 slint-build = { version = "=1.18.1", optional = true }
 
 [dev-dependencies]
-tokio-tungstenite = "0.29"
 tempfile = "3"
 
 [[bin]]
@@ -42,6 +42,10 @@ required-features = ["desktop"]
 [[bin]]
 name = "reexaudio-server"
 path = "src/bin/server.rs"
+
+[[bin]]
+name = "reexaudio-peer"
+path = "src/bin/peer.rs"
 
 [profile.dev]
 debug = 0
