@@ -11,6 +11,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicU16, Ordering},
     },
+    time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
 
@@ -94,6 +95,9 @@ impl CaptureConverter {
 pub struct Capture {
     _stream: Stream,
     receiver: mpsc::Receiver<Vec<u8>>,
+    _local_mute: Option<crate::local_mute::LocalMute>,
+    mute_pending: bool,
+    mute_watch: Option<(Instant, Instant)>,
 }
 
 impl Capture {
@@ -191,11 +195,53 @@ impl Capture {
         Ok(Self {
             _stream: stream,
             receiver,
+            _local_mute: None,
+            mute_pending: wire_channels == 2,
+            mute_watch: None,
         })
     }
 
     pub async fn recv(&mut self) -> Option<Vec<u8>> {
-        self.receiver.recv().await
+        // A driver that stops delivering loopback samples on mute is unsafe to
+        // use for local silence. Restore the speakers if samples disappear.
+        let data = if self.mute_watch.is_some() {
+            match tokio::time::timeout(Duration::from_millis(400), self.receiver.recv()).await {
+                Ok(data) => data,
+                Err(_) => {
+                    self._local_mute = None;
+                    self.mute_watch = None;
+                    self.receiver.recv().await
+                }
+            }
+        } else {
+            self.receiver.recv().await
+        }?;
+        let audible = data
+            .chunks_exact(2)
+            .any(|sample| i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs() > 256);
+        if self.mute_pending && audible {
+            self.mute_pending = false;
+            match crate::local_mute::LocalMute::begin() {
+                Ok(Some(lease)) => {
+                    self._local_mute = Some(lease);
+                    let now = Instant::now();
+                    self.mute_watch = Some((now, now));
+                }
+                Ok(None) => {}
+                Err(error) => eprintln!("No se pudo silenciar el PC: {error:#}"),
+            }
+        } else if let Some((started, last_audio)) = self.mute_watch {
+            let last_audio = if audible { Instant::now() } else { last_audio };
+            self.mute_watch = Some((started, last_audio));
+            if started.elapsed() > Duration::from_millis(700) {
+                if last_audio.elapsed() > Duration::from_millis(350) {
+                    self._local_mute = None;
+                    eprintln!("El controlador silenció la captura; se restauró el sonido del PC");
+                }
+                self.mute_watch = None;
+            }
+        }
+        Some(data)
     }
 }
 

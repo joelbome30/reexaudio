@@ -362,6 +362,8 @@ pub fn run() -> Result<()> {
         );
     }
     sender.try_send(Action::Devices)?;
+    #[cfg(windows)]
+    sender.try_send(Action::Toggle)?;
     sender.try_send(Action::Pairing)?;
     let result = ui.run();
     drop(timer);

@@ -5,6 +5,8 @@ pub mod audio_windows;
 pub mod config;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+#[cfg(windows)]
+mod local_mute;
 #[cfg(target_os = "linux")]
 pub mod p2p;
 #[cfg(all(windows, feature = "desktop"))]

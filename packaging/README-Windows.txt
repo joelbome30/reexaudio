@@ -1,4 +1,4 @@
-ReExAudio 4.0.0 para Windows
+ReExAudio 4.0.1 para Windows
 ============================
 
 1. Extrae todos los archivos del ZIP en una carpeta.
@@ -8,7 +8,7 @@ ReExAudio 4.0.0 para Windows
    Esto copia la app a tu perfil de usuario; no requiere permisos de administrador.
    Si Windows pregunta por acceso a la red local, permítelo.
 3. Elige Wi-Fi local con ambos equipos en la misma red, o Wi-Fi Direct si el adaptador lo admite.
-4. En el PC, pulsa «Iniciar audio» y escanea el QR desde ReExAudio para Android.
+4. El servidor se inicia al abrir la app. Escanea el QR desde ReExAudio para Android.
    Con Wi-Fi Direct, pulsa «Buscar celular» y conéctalo desde el PC.
 5. En Android, elige escuchar el PC, enviar el audio del celular o enviar el micrófono.
 

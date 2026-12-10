@@ -13,19 +13,50 @@ component Hint inherits Label {
     color: MaterialPalette.on_surface_variant;
     font-size: 13px;
 }
-component Card inherits Rectangle {
+component NavButton inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <bool> selected;
+    in property <bool> compact;
+    in property <bool> dark;
+    callback clicked();
+    height: 40px;
+    border-radius: 8px;
+    background: selected ? (dark ? #293a58 : #d3e3fd) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 10px;
+        Text { text: root.glyph; color: root.selected ? #a9c7fa : MaterialPalette.on_surface_variant; font-size: 18px; vertical-alignment: center; width: 22px; }
+        Text { text: root.label; color: root.selected ? MaterialPalette.on_surface : MaterialPalette.on_surface_variant; font-size: 14px; vertical-alignment: center; visible: !root.compact; }
+    }
+    TouchArea { width: 100%; height: 100%; clicked => { root.clicked(); } }
+}
+component Panel inherits Rectangle {
+    in property <bool> dark;
     vertical-stretch: 0;
-    background: MaterialPalette.surface_container;
-    border-radius: 24px;
+    background: dark ? #202631 : #edf2f9;
+    border-radius: 14px;
+}
+component SmallStat inherits Panel {
+    in property <string> title;
+    in property <string> value;
+    height: 64px;
+    horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+        Hint { text: root.title; }
+        Label { text: root.value; font-size: 15px; }
+    }
 }
 
 export component AppWindow inherits MaterialWindow {
     title: "ReExAudio";
     icon: @image-url("../packaging/reexaudio.png");
-    preferred-width: 920px;
-    preferred-height: 800px;
-    min-width: 500px;
-    min-height: 580px;
+    preferred-width: 980px;
+    preferred-height: 660px;
+    min-width: 700px;
+    min-height: 520px;
     default-font-family: "Sans";
     default-font-size: 14px;
     in-out property <bool> dark: true;
@@ -55,6 +86,7 @@ export component AppWindow inherits MaterialWindow {
     in property <bool> show-tutorial;
     in-out property <string> peer-link;
     in-out property <int> peer-mode: 0;
+    in-out property <int> page: 0;
     in property <bool> peer-active;
     in property <string> peer-status: "Sin conexión PC a PC";
     callback settings-changed();
@@ -106,7 +138,7 @@ export component AppWindow inherits MaterialWindow {
                 Label { text: "1. Elige la conexión"; font-size: 16px; font-weight: 600; }
                 Hint { text: root.supports-direct ? "Wi-Fi local: conecta ambos dispositivos a la misma red. Wi-Fi Direct: no necesita router." : "Conecta el PC y el celular a la misma red Wi-Fi."; }
                 Label { text: "2. Empareja"; font-size: 16px; font-weight: 600; }
-                Hint { text: root.supports-direct ? "Abre ReExAudio en Android y escanea el QR. En modo Direct, pulsa Buscar celular aquí y luego Conectar P2P." : "Pulsa Iniciar audio en el PC. Después abre ReExAudio en Android y escanea el QR."; }
+                Hint { text: root.supports-direct ? "En Windows el servidor ya está listo; en Linux pulsa Iniciar audio. Escanea el QR en Android. En modo Direct, busca y conecta el celular." : "Escanea el QR desde ReExAudio en Android. En Windows el servidor ya está listo; en Linux pulsa Iniciar audio."; }
                 Label { text: "3. Inicia el audio"; font-size: 16px; font-weight: 600; }
                 Hint { text: "En Android selecciona enviar el audio del teléfono, escuchar el PC o usar el micrófono. Puedes cambiar el volumen y el perfil desde esta ventana."; }
                 HorizontalLayout {
@@ -117,228 +149,243 @@ export component AppWindow inherits MaterialWindow {
         }
     }
     clipboard := TextInput { visible: false; text: root.pairing-link; }
-    VerticalLayout {
-        padding: 24px;
-        spacing: 18px;
-        HorizontalLayout {
-            spacing: 12px;
-            Rectangle {
-                width: 60px;
-                height: 60px;
-                background: white;
-                border-radius: 12px;
-                Image {
-                    x: 2px;
-                    y: 2px;
-                    width: parent.width - 4px;
-                    height: parent.height - 4px;
-                    source: @image-url("../packaging/reexaudio.png");
-                    image-fit: contain;
-                }
-            }
-            VerticalLayout {
-                spacing: 4px;
-                Label { text: "ReExAudio"; font-size: 30px; font-weight: 700; }
-                Hint { text: "Tu audio, de un dispositivo a otro"; }
-            }
-            TextButton { text: "Tutorial"; clicked => { tutorial.show(); } }
-            TextButton { text: "Acerca de"; clicked => { about.show(); } }
-            TextButton {
-                text: root.dark ? "Tema claro" : "Tema oscuro";
-                enabled: !root.busy;
-                clicked => { root.dark = !root.dark; root.appearance-changed(); }
-            }
-        }
+    HorizontalLayout {
+        spacing: 0px;
         Rectangle {
-            height: 52px;
-            border-radius: 18px;
-            background: MaterialPalette.secondary_container;
-            HorizontalLayout {
-                padding-left: 18px;
-                padding-right: 18px;
-                spacing: 12px;
-                Label { text: "●"; width: 12px; color: root.active ? MaterialPalette.primary : MaterialPalette.outline; }
-                Label { text: root.service-status; color: MaterialPalette.on_secondary_container; }
+            width: 205px;
+            background: root.dark ? #191e27 : #e7edf6;
+            VerticalLayout {
+                padding: 13px;
+                spacing: 7px;
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+                    Image { source: @image-url("../packaging/reexaudio.png"); width: 34px; height: 34px; image-fit: contain; }
+                    Label { text: "ReExAudio"; font-size: 17px; font-weight: 700; }
+                }
+                Rectangle { height: 10px; background: transparent; }
+                NavButton { label: "Inicio"; glyph: "▦"; selected: root.page == 0; dark: root.dark; clicked => { root.page = 0; } }
+                NavButton { label: "Dispositivos"; glyph: "▣"; selected: root.page == 1; dark: root.dark; clicked => { root.page = 1; } }
+                NavButton { label: "Audio"; glyph: "≋"; selected: root.page == 2; dark: root.dark; clicked => { root.page = 2; } }
+                NavButton { label: "Diagnóstico"; glyph: "▤"; selected: root.page == 3; dark: root.dark; clicked => { root.page = 3; } }
+                NavButton { label: "Ajustes"; glyph: "⚙"; selected: root.page == 4; dark: root.dark; clicked => { root.page = 4; } }
+                Rectangle { vertical-stretch: 1; background: transparent; }
+                Hint { text: "ReExAudio " + root.version; }
             }
         }
-        scroll := ScrollView {
-            horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width;
-            GridLayout {
-                padding: 0px;
-                spacing: 16px;
-                VerticalLayout {
-                    alignment: start;
-                    row: root.width < 800px ? 1 : 0;
-                    col: 0;
-                    spacing: 16px;
-                    horizontal-stretch: 1;
-                    Card {
-                        VerticalLayout {
-                            padding: 22px;
-                            spacing: 16px;
-                            Label { text: "Audio"; font-size: 22px; font-weight: 600; }
-                            HorizontalLayout {
-                                Label { text: "Enviar sonido del PC"; }
-                                Switch {
-                                    width: 52px;
-                                    height: 32px;
-                                    checked <=> root.pc-audio;
-                                    enabled: !root.busy && !root.active;
-                                    accessible-label: "Enviar sonido del PC al celular";
-                                    checked-state-changed(_) => { root.settings-changed(); }
-                                }
-                            }
-                            Hint { text: "Para recibir solo el micrófono o audio del celular, desactiva el envío antes de iniciar."; }
-                            HorizontalLayout {
-                                Label { text: "Volumen enviado"; }
-                                Label { text: round(root.volume) + "%"; horizontal-alignment: right; }
-                            }
-                            Slider {
-                                height: 32px;
-                                enabled: !root.busy;
-                                value <=> root.volume;
-                                minimum: 0;
-                                maximum: 150;
-                                accessible-label: "Volumen enviado al celular";
-                                value-changed(_) => { root.volume-changed(); }
-                            }
-                            DropDownMenu {
-                                label: "Escuchar el celular en";
-                                items: root.outputs;
-                                current-index <=> root.output-index;
-                                enabled: !root.busy;
-                                selected(_) => { root.settings-changed(); }
-                            }
-                            DropDownMenu {
-                                label: "Micrófono compartido con otros PC";
-                                items: root.microphones;
-                                current-index <=> root.microphone-index;
-                                enabled: !root.busy;
-                                selected(_) => { root.settings-changed(); }
-                            }
-                            TextButton { text: "Actualizar dispositivos de audio"; enabled: !root.busy; clicked => { root.refresh-devices(); } }
-                            Hint { text: "Si cambias la salida, vuelve a iniciar el envío desde Android."; }
-                        }
-                    }
-                    Card {
-                        VerticalLayout {
-                            padding: 22px;
-                            spacing: 14px;
-                            Label { text: "Latencia"; font-size: 22px; font-weight: 600; }
-                            DropDownMenu {
-                                label: "Perfil";
-                                enabled: !root.busy;
-                                items: [{ text: "Rendimiento", enabled: true }, { text: "Equilibrado", enabled: true }, { text: "Calidad", enabled: true }];
-                                current-index <=> root.profile;
-                                selected(_) => { root.settings-changed(); }
-                            }
-                            Hint { text: root.profile == 0 ? "Menos retardo. Requiere una conexión estable." : root.profile == 2 ? "Más búfer para tolerar variaciones de la red." : "Equilibrio entre retardo y tolerancia a cortes."; }
-                            Hint { text: "El perfil viaja en el QR. Para aplicarlo, escanea de nuevo y reinicia el audio en Android."; }
-                        }
-                    }
-                    Card {
-                        VerticalLayout {
-                            padding: 22px;
-                            spacing: 12px;
-                            Label { text: "PC a PC"; font-size: 22px; font-weight: 600; }
-                            Hint { text: "Pega el enlace de emparejamiento del otro PC."; }
-                            Rectangle {
-                                height: 44px;
-                                background: MaterialPalette.surface;
-                                border-radius: 8px;
-                                TextInput {
-                                    x: 12px;
-                                    y: 4px;
-                                    width: parent.width - 24px;
-                                    height: parent.height - 8px;
-                                    text <=> root.peer-link;
-                                    enabled: !root.peer-active;
-                                    color: MaterialPalette.on_surface;
-                                }
-                            }
-                            DropDownMenu {
-                                label: "Audio remoto";
-                                items: [
-                                    { text: "Escuchar escritorio", enabled: true },
-                                    { text: "Escuchar micrófono", enabled: true },
-                                    { text: "Enviar escritorio", enabled: true },
-                                    { text: "Enviar micrófono", enabled: true },
-                                    { text: "Dúplex · micrófonos", enabled: true }
-                                ];
-                                current-index <=> root.peer-mode;
-                                enabled: !root.peer-active;
-                            }
-                            Hint { text: root.peer-status; }
-                            FilledButton {
-                                text: root.peer-active ? "Desconectar PC" : "Conectar PC";
-                                enabled: root.peer-active || root.peer-link != "";
-                                clicked => { root.peer-toggle(); }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Hint { text: "Acento"; }
-                        TextButton { text: "Azul"; enabled: !root.busy; clicked => { root.accent = 0; root.appearance-changed(); } }
-                        TextButton { text: "Verde"; enabled: !root.busy; clicked => { root.accent = 1; root.appearance-changed(); } }
-                        TextButton { text: "Lila"; enabled: !root.busy; clicked => { root.accent = 2; root.appearance-changed(); } }
-                    }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 36px;
+                Label {
+                    text: root.page == 0 ? "Tu audio" : root.page == 1 ? "Dispositivos" : root.page == 2 ? "Audio" : root.page == 3 ? "Diagnóstico" : "Ajustes";
+                    font-size: 21px;
+                    font-weight: 700;
                 }
-                Card {
-                    row: 0;
-                    col: root.width < 800px ? 0 : 1;
-                    preferred-width: root.width < 800px ? 500px : 310px;
-                    horizontal-stretch: 0;
-                    vertical-stretch: 0;
-                    VerticalLayout {
-                        padding: 22px;
-                        spacing: 14px;
-                        Label { text: "Conectar celular"; font-size: 22px; font-weight: 600; }
-                        DropDownMenu {
-                            label: "Conexión";
-                            items: root.supports-direct ? [{ text: "Wi-Fi Direct · P2P", enabled: true }, { text: "Wi-Fi local", enabled: true }] : [{ text: "Wi-Fi local", enabled: true }];
-                            current-index: root.supports-direct && !root.direct ? 1 : 0;
-                            enabled: !root.busy;
-                            selected(index) => { root.direct = root.supports-direct && index == 0; root.settings-changed(); }
-                        }
-                        Hint { text: root.direct ? "Sin router. Escanea el QR en Android; después busca y elige el celular aquí." : "Conecta ambos a la misma red. Escanea este QR desde ReExAudio en Android."; }
-                        Rectangle {
-                            height: 246px;
-                            background: white;
-                            border-radius: 16px;
-                            Image { x: 10px; y: 10px; width: parent.width - 20px; height: parent.height - 20px; source: root.qr; image-fit: contain; image-rendering: pixelated; visible: root.qr-ready; }
-                            Text { x: 16px; width: parent.width - 32px; height: parent.height; text: "QR no disponible"; color: #4a4a4a; horizontal-alignment: center; vertical-alignment: center; visible: !root.qr-ready; }
-                        }
-                        Hint { text: root.pairing-note; }
-                        if root.supports-direct && root.direct : VerticalLayout {
-                            spacing: 8px;
-                            TextButton { text: "Buscar celular"; enabled: !root.busy; clicked => { root.search-p2p(); } }
-                            DropDownMenu {
-                                label: "Dispositivo Wi-Fi Direct";
-                                items: root.p2p-peers;
-                                current-index: root.p2p-peer-index;
-                                enabled: !root.busy && root.p2p-peers.length > 0;
-                                selected(index) => { root.p2p-peer-index = index; }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Hint { text: root.active ? "● Servidor listo" : "● Audio detenido"; color: root.active ? #70d9a8 : MaterialPalette.on_surface_variant; }
+            }
+            ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    spacing: 12px;
+                    if root.page == 0 : VerticalLayout {
+                        spacing: 12px;
+                        Panel {
+                            dark: root.dark;
+                            height: 170px;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 9px;
+                                HorizontalLayout {
+                                    Label { text: "▣  Este PC"; font-size: 17px; font-weight: 600; }
+                                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                                    Hint { text: root.pc-audio ? "Sonido del PC disponible" : "Recepción disponible"; }
+                                }
+                                Rectangle {
+                                    height: 53px;
+                                    background: transparent;
+                                    HorizontalLayout {
+                                        spacing: 3px;
+                                        for bar[i] in [14, 28, 42, 24, 33, 18, 37, 48, 25, 17, 39, 31, 46, 20, 35, 49, 29, 41, 22, 34, 44, 19, 36, 27, 43, 24, 38, 47, 20, 35, 25, 45] :
+                                        Rectangle {
+                                            width: 5px;
+                                            height: bar * 1px;
+                                            background: i > 25 ? #70d9a8 : #8eb2ef;
+                                            border-radius: 3px;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    Hint { text: "Volumen enviado"; }
+                                    Slider {
+                                        value <=> root.volume;
+                                        minimum: 0;
+                                        maximum: 150;
+                                        horizontal-stretch: 1;
+                                        accessible-label: "Volumen enviado";
+                                        value-changed(_) => { root.volume-changed(); }
+                                    }
+                                    Hint { text: round(root.volume) + "%"; width: 45px; }
+                                }
                             }
-                            TextButton { text: "Conectar P2P"; enabled: !root.busy && root.p2p-peers.length > 0; clicked => { root.connect-p2p(); } }
                         }
                         HorizontalLayout {
-                            TextButton { text: "Actualizar QR"; enabled: !root.busy; clicked => { root.refresh-pairing(); } }
-                            TextButton { text: "Copiar"; enabled: root.qr-ready; clicked => { clipboard.select-all(); clipboard.copy(); root.copy-link(); } }
+                            spacing: 8px;
+                            SmallStat { dark: root.dark; title: "Red"; value: root.direct ? "Wi-Fi Direct" : "Wi-Fi local"; }
+                            SmallStat { dark: root.dark; title: "Perfil"; value: root.profile == 0 ? "Rendimiento" : root.profile == 1 ? "Equilibrado" : "Calidad"; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SmallStat { dark: root.dark; title: "Servicio"; value: root.active ? "Activo" : "Detenido"; }
+                            SmallStat { dark: root.dark; title: "PC a PC"; value: root.peer-active ? "Conectado" : "Sin conexión"; }
+                        }
+                        Panel {
+                            dark: root.dark;
+                            height: 75px;
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+                                Label { text: "▣  Dispositivo Android"; font-weight: 600; }
+                                Rectangle { horizontal-stretch: 1; background: transparent; }
+                                TextButton { text: "Conectar"; clicked => { root.page = 1; } }
+                            }
+                        }
+                    }
+                    if root.page == 1 : VerticalLayout {
+                        spacing: 12px;
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 10px;
+                                Label { text: "Conectar celular"; font-size: 18px; font-weight: 600; }
+                                Hint { text: root.direct ? "En Android, activa Wi-Fi Direct y enlaza el PC. Después escanea el QR." : "Conecta el PC y el celular a la misma red y escanea el QR desde Android."; }
+                                DropDownMenu {
+                                    height: 52px;
+                                    items: root.supports-direct ? [{ text: "Wi-Fi local", enabled: true }, { text: "Wi-Fi Direct", enabled: true }] : [{ text: "Wi-Fi local", enabled: true }];
+                                    current-index: root.direct && root.supports-direct ? 1 : 0;
+                                    enabled: !root.busy;
+                                    selected(index) => { root.direct = index == 1; root.settings-changed(); }
+                                }
+                                Image { source: root.qr; width: 176px; height: 176px; image-fit: contain; visible: root.qr-ready && root.active; }
+                                Hint { text: root.active ? root.pairing-note : "Preparando el servidor y el código QR..."; }
+                                HorizontalLayout {
+                                    TextButton { text: "Actualizar QR"; enabled: !root.busy; clicked => { root.refresh-pairing(); } }
+                                    TextButton { text: "Copiar enlace"; enabled: root.qr-ready; clicked => { clipboard.select-all(); clipboard.copy(); root.copy-link(); } }
+                                }
+                                if root.direct && root.supports-direct : VerticalLayout {
+                                    spacing: 8px;
+                                    TextButton { text: "Buscar celular"; enabled: !root.busy; clicked => { root.search-p2p(); } }
+                                    DropDownMenu {
+                                        height: 52px;
+                                        items: root.p2p-peers;
+                                        current-index: root.p2p-peer-index;
+                                        selected(index) => { root.p2p-peer-index = index; }
+                                    }
+                                    TextButton { text: "Conectar P2P"; enabled: !root.busy && root.p2p-peers.length > 0; clicked => { root.connect-p2p(); } }
+                                }
+                            }
+                        }
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 9px;
+                                Label { text: "Conectar otro PC"; font-size: 18px; font-weight: 600; }
+                                Hint { text: "Pega el enlace de emparejamiento del otro PC."; }
+                                TextInput { text <=> root.peer-link; enabled: !root.peer-active; }
+                                DropDownMenu {
+                                    height: 52px;
+                                    items: [{ text: "Recibir audio del PC", enabled: true }, { text: "Recibir micrófono", enabled: true }, { text: "Enviar audio", enabled: true }, { text: "Enviar micrófono", enabled: true }, { text: "Ambos sentidos", enabled: true }];
+                                    current-index <=> root.peer-mode;
+                                }
+                                Hint { text: root.peer-status; }
+                                FilledButton { text: root.peer-active ? "Desconectar PC" : "Conectar PC"; enabled: !root.busy; clicked => { root.peer-toggle(); } }
+                            }
+                        }
+                    }
+                    if root.page == 2 : VerticalLayout {
+                        spacing: 12px;
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 10px;
+                                Label { text: "Transmisión"; font-size: 18px; font-weight: 600; }
+                                HorizontalLayout {
+                                    Label { text: "Enviar sonido del PC"; }
+                                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                                    Switch { checked <=> root.pc-audio; enabled: !root.busy && !root.active; checked-state-changed(_) => { root.settings-changed(); } }
+                                }
+                                Hint { text: "El audio del PC se captura desde la salida predeterminada de Windows."; }
+                                Hint { text: root.supports-direct ? "En Windows 11 24H2 o posterior se silencian los altavoces del PC si el controlador permite seguir capturando audio." : "Si envías audio, comprueba la salida del PC antes de conectarte."; }
+                                Label { text: "Salida para audio recibido"; }
+                                DropDownMenu { height: 52px; items: root.outputs; current-index <=> root.output-index; selected(_) => { root.settings-changed(); } }
+                                Label { text: "Micrófono compartido"; }
+                                DropDownMenu { height: 52px; items: root.microphones; current-index <=> root.microphone-index; selected(_) => { root.settings-changed(); } }
+                                TextButton { text: "Actualizar dispositivos"; enabled: !root.busy; clicked => { root.refresh-devices(); } }
+                                Label { text: "Perfil de audio"; }
+                                DropDownMenu {
+                                    height: 52px;
+                                    items: [{ text: "Rendimiento", enabled: true }, { text: "Equilibrado", enabled: true }, { text: "Calidad", enabled: true }];
+                                    current-index <=> root.profile;
+                                    selected(_) => { root.settings-changed(); }
+                                }
+                            }
+                        }
+                    }
+                    if root.page == 3 : VerticalLayout {
+                        spacing: 12px;
+                        SmallStat { dark: root.dark; title: "Servicio"; value: root.service-status; height: 72px; }
+                        SmallStat { dark: root.dark; title: "PC remoto"; value: root.peer-status; height: 72px; }
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 9px;
+                                Label { text: "Estado"; font-size: 18px; font-weight: 600; }
+                                Hint { text: root.feedback; color: root.has-error ? #f2a29a : MaterialPalette.on_surface_variant; }
+                                Hint { text: "El QR está listo: " + (root.qr-ready ? "sí" : "no"); }
+                                Hint { text: "Servidor activo: " + (root.active ? "sí" : "no"); }
+                            }
+                        }
+                    }
+                    if root.page == 4 : VerticalLayout {
+                        spacing: 12px;
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                Label { text: "Apariencia y ayuda"; font-size: 18px; font-weight: 600; }
+                                TextButton { text: root.dark ? "Usar tema claro" : "Usar tema oscuro"; clicked => { root.dark = !root.dark; root.appearance-changed(); } }
+                                HorizontalLayout {
+                                    Hint { text: "Color"; }
+                                    TextButton { text: "Azul"; enabled: !root.busy; clicked => { root.accent = 0; root.appearance-changed(); } }
+                                    TextButton { text: "Verde"; enabled: !root.busy; clicked => { root.accent = 1; root.appearance-changed(); } }
+                                    TextButton { text: "Lila"; enabled: !root.busy; clicked => { root.accent = 2; root.appearance-changed(); } }
+                                }
+                                TextButton { text: "Mostrar tutorial"; clicked => { tutorial.show(); } }
+                                TextButton { text: "Acerca de ReExAudio"; clicked => { about.show(); } }
+                                Hint { text: "Versión " + root.version; }
+                            }
                         }
                     }
                 }
             }
-        }
-        Hint { text: root.feedback; color: root.has-error ? MaterialPalette.error : MaterialPalette.on_surface_variant; }
-        HorizontalLayout {
-            spacing: 24px;
-            VerticalLayout {
-                Hint { text: root.audio-in-background ? "Puedes cerrar la ventana; el audio seguirá funcionando." : "Mantén esta ventana abierta mientras usas el audio."; }
-                Hint { text: root.version + " · Hecho con Slint"; }
+            HorizontalLayout {
+                height: 50px;
+                spacing: 8px;
+                Hint { text: root.feedback; color: root.has-error ? #f2a29a : MaterialPalette.on_surface_variant; horizontal-stretch: 1; }
+                FilledButton {
+                    text: root.active ? "Detener transmisión" : "Iniciar audio";
+                    enabled: !root.busy;
+                    clicked => { root.toggle(); }
+                }
             }
-            FilledButton { width: 160px; height: 44px; text: root.busy ? "Espera…" : root.active ? "Detener audio" : "Iniciar audio"; enabled: !root.busy; clicked => { root.toggle(); } }
         }
     }
 }

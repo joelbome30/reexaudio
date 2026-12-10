@@ -5,7 +5,13 @@
   <p><a href="https://github.com/joelbome30/reexaudio/releases"><strong>Descargas · Releases</strong></a> · <a href="https://github.com/joelbome30/reexaudio/releases/latest">Última versión</a></p>
 </div>
 
-## ReExAudio 4.0.0
+## ReExAudio 4.0.1
+
+- **Añadido:** nueva interfaz de escritorio con navegación por Inicio, Dispositivos, Audio, Diagnóstico y Ajustes.
+- **Corregido:** en Windows el servidor se inicia al abrir la app; el QR se muestra cuando ya está listo.
+- **Añadido:** silencio automático de los altavoces del PC durante el envío a Android en Windows 11 24H2 o posterior, con restauración al desconectar y recuperación si el controlador silencia también la captura.
+
+### Versión 4.0.0
 
 - **Añadido:** audio PC a PC entre Windows y Linux para enviar, recibir o intercambiar micrófonos; selección de micrófono y altavoces, controles en la ventana y reconexión automática.
 - **Añadido:** conexión Wi-Fi Direct para Windows y emparejamiento por QR con Android.
@@ -14,7 +20,7 @@
 ## Empezar
 
 1. Instala ReExAudio en Windows o Linux y en Android.
-2. En el PC, elige la conexión, pulsa **Iniciar audio** y muestra el QR.
+2. En Windows, el servidor inicia al abrir ReExAudio. Elige la conexión y muestra el QR. En Linux, pulsa **Iniciar audio**.
 3. Escanea el QR desde Android y elige **Escuchar el PC**, **Enviar audio del celular** o **Enviar micrófono**.
 
 Wi-Fi Direct conecta los equipos sin router cuando ambos dispositivos lo admiten. Para Wi-Fi local, ambos deben estar en la misma red. El escáner QR de Android funciona en vivo y no guarda fotos; también puedes pegar el enlace de emparejamiento.
@@ -77,7 +83,7 @@ El APK queda en `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 - **Escritorio:** Windows y Linux x86-64; Rust + Slint.
 - **Android:** Java nativo; Android 10 o posterior.
-- **Windows:** Wi-Fi local y ruta Wi-Fi Direct con adaptadores compatibles. La captura de sonido usa WASAPI y puede incluir el audio del celular que reproduzcas en la misma salida; desactiva **Enviar sonido del PC** cuando solo recibas audio del celular.
+- **Windows:** Wi-Fi local y ruta Wi-Fi Direct con adaptadores compatibles. La captura de sonido usa WASAPI y puede incluir el audio del celular que reproduzcas en la misma salida; desactiva **Enviar sonido del PC** cuando solo recibas audio del celular. En Windows 11 24H2 o posterior, al enviar sonido del PC la app silencia sus altavoces y restaura su estado al terminar. Si el controlador también silencia la captura, la app vuelve a activar los altavoces para conservar el audio remoto. En versiones anteriores mantiene el sonido local.
 - **macOS:** todavía no disponible.
 - **Red:** puerto 53317; hasta ocho sesiones de audio.
 - **Privacidad:** no requiere servidores externos. El token protege el emparejamiento; el transporte local no está cifrado.
