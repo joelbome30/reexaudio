@@ -37,7 +37,7 @@ Inicia ReExAudio en el PC que recibirá la conexión y usa su enlace de empareja
 reexaudio-peer ws://192.168.1.20:53317/TOKEN duplex
 ```
 
-`duplex` intercambia micrófonos en ambos sentidos; así evita la realimentación digital de la captura de altavoces. Para escuchar el escritorio remoto usa `receive-desktop` de forma independiente. En Linux, elige una salida física en la aplicación antes de escuchar. Es una interfaz CLI preliminar: aún no incluye descubrimiento automático, reconexión ni dispositivos de audio virtuales del sistema.
+`duplex` intercambia micrófonos en ambos sentidos; así evita la realimentación digital de la captura de altavoces. Para escuchar el escritorio remoto usa `receive-desktop` de forma independiente. También puedes pegar el enlace en la sección **PC a PC** de la ventana. En Linux, elige una salida física en la aplicación antes de escuchar. Esta función preliminar aún no incluye descubrimiento automático, reconexión ni dispositivos de audio virtuales del sistema.
 
 ## Compilar
 

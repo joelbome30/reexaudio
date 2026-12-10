@@ -51,6 +51,10 @@ export component AppWindow inherits MaterialWindow {
     in-out property <int> p2p-peer-index: 0;
     in property <string> version;
     in property <bool> show-tutorial;
+    in-out property <string> peer-link;
+    in-out property <int> peer-mode: 0;
+    in property <bool> peer-active;
+    in property <string> peer-status: "Sin conexión PC a PC";
     callback settings-changed();
     callback volume-changed();
     callback refresh-pairing();
@@ -61,6 +65,7 @@ export component AppWindow inherits MaterialWindow {
     callback toggle();
     callback appearance-changed();
     callback tutorial-finished();
+    callback peer-toggle();
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed show-tutorial => { if (root.show-tutorial) { tutorial.show(); } }
@@ -221,6 +226,46 @@ export component AppWindow inherits MaterialWindow {
                             }
                             Hint { text: root.profile == 0 ? "Menos retardo. Requiere una conexión estable." : root.profile == 2 ? "Más búfer para tolerar variaciones de la red." : "Equilibrio entre retardo y tolerancia a cortes."; }
                             Hint { text: "El perfil viaja en el QR. Para aplicarlo, escanea de nuevo y reinicia el audio en Android."; }
+                        }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 12px;
+                            Label { text: "PC a PC"; font-size: 22px; font-weight: 600; }
+                            Hint { text: "Pega el enlace de emparejamiento del otro PC."; }
+                            Rectangle {
+                                height: 44px;
+                                background: MaterialPalette.surface;
+                                border-radius: 8px;
+                                TextInput {
+                                    x: 12px;
+                                    y: 4px;
+                                    width: parent.width - 24px;
+                                    height: parent.height - 8px;
+                                    text <=> root.peer-link;
+                                    enabled: !root.peer-active;
+                                    color: MaterialPalette.on_surface;
+                                }
+                            }
+                            DropDownMenu {
+                                label: "Audio remoto";
+                                items: [
+                                    { text: "Escuchar escritorio", enabled: true },
+                                    { text: "Escuchar micrófono", enabled: true },
+                                    { text: "Enviar escritorio", enabled: true },
+                                    { text: "Enviar micrófono", enabled: true },
+                                    { text: "Dúplex · micrófonos", enabled: true }
+                                ];
+                                current-index <=> root.peer-mode;
+                                enabled: !root.peer-active;
+                            }
+                            Hint { text: root.peer-status; }
+                            FilledButton {
+                                text: root.peer-active ? "Desconectar PC" : "Conectar PC";
+                                enabled: root.peer-active || root.peer-link != "";
+                                clicked => { root.peer-toggle(); }
+                            }
                         }
                     }
                     HorizontalLayout {

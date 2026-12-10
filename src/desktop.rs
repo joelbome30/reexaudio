@@ -4,6 +4,7 @@ use crate::{SERVICE, VIRTUAL, audio, p2p::WifiDirect, system};
 use crate::{
     VERSION,
     config::{Config, Profile, State},
+    peer::{self, Mode, Source},
 };
 #[cfg(windows)]
 use crate::{audio_windows, server};
@@ -11,6 +12,7 @@ use anyhow::{Context, Result};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{net::UdpSocket, time::Duration};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 slint::include_modules!();
 
 enum Action {
@@ -23,6 +25,57 @@ enum Action {
     SearchP2p,
     ConnectP2p(usize),
     Toggle,
+    PeerToggle(String, Mode),
+}
+
+struct PeerHandle {
+    cancel: CancellationToken,
+    thread: std::thread::JoinHandle<Result<()>>,
+}
+
+impl PeerHandle {
+    fn start(link: String, mode: Mode, profile: Profile) -> Result<Self> {
+        let link = link.trim().split('?').next().unwrap_or("");
+        let base = if let Some(rest) = link.strip_prefix("http://") {
+            format!("ws://{rest}")
+        } else if let Some(rest) = link.strip_prefix("https://") {
+            format!("wss://{rest}")
+        } else {
+            link.to_string()
+        };
+        peer::peer_url(&base, peer::endpoint(mode), profile)?;
+        let cancel = CancellationToken::new();
+        let stopped = cancel.clone();
+        let thread = std::thread::Builder::new()
+            .name("reexaudio-peer".into())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(async {
+                    tokio::select! {
+                        _ = stopped.cancelled() => Ok(()),
+                        result = peer::run(&base, mode, profile) => result,
+                    }
+                })
+            })?;
+        Ok(Self { cancel, thread })
+    }
+
+    fn is_finished(&self) -> bool {
+        self.thread.is_finished()
+    }
+
+    fn finish(self) -> Result<()> {
+        self.thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("El cliente PC a PC terminó inesperadamente"))?
+    }
+
+    fn stop(self) -> Result<()> {
+        self.cancel.cancel();
+        self.finish()
+    }
 }
 fn items(values: Vec<String>) -> ModelRc<MenuItem> {
     ModelRc::new(VecModel::from(
@@ -200,6 +253,26 @@ pub fn run() -> Result<()> {
     {
         let weak = ui.as_weak();
         let tx = sender.clone();
+        ui.on_peer_toggle(move || {
+            if let Some(ui) = weak.upgrade() {
+                let mode = match ui.get_peer_mode() {
+                    0 => Mode::Receive(Source::Desktop),
+                    1 => Mode::Receive(Source::Microphone),
+                    2 => Mode::Send(Source::Desktop),
+                    3 => Mode::Send(Source::Microphone),
+                    _ => Mode::Duplex,
+                };
+                send(
+                    &ui,
+                    &tx,
+                    Action::PeerToggle(ui.get_peer_link().to_string(), mode),
+                );
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let tx = sender.clone();
         let cfg = cfg.clone();
         ui.on_settings_changed(move || {
             if let Some(ui) = weak.upgrade() {
@@ -259,9 +332,19 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
     // A package manager may have installed the user unit during this login session.
     let _ = system::command("systemctl", &["--user", "daemon-reload"]).await;
     let mut p2p_peers: Vec<(String, String)> = Vec::new();
+    let mut peer_running: Option<PeerHandle> = None;
+    let mut peer_status = "Sin conexión PC a PC".to_string();
     while let Some(action) = receiver.recv().await {
         if matches!(action, Action::Quit) {
             break;
+        }
+        if peer_running.as_ref().is_some_and(PeerHandle::is_finished)
+            && let Some(handle) = peer_running.take()
+        {
+            peer_status = match handle.finish() {
+                Ok(()) => "PC remoto desconectado".into(),
+                Err(error) => format!("Conexión PC terminada: {error:#}"),
+            };
         }
         let polling = matches!(action, Action::Refresh);
         let connecting = matches!(action, Action::ConnectP2p(_));
@@ -366,10 +449,26 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     .await?;
                     refresh(&ui).await?;
                 }
+                Action::PeerToggle(link, mode) => {
+                    if let Some(handle) = peer_running.take() {
+                        handle.stop()?;
+                        peer_status = "PC remoto desconectado".into();
+                    } else {
+                        let profile = state.config()?.profile;
+                        peer_running = Some(PeerHandle::start(link, mode, profile)?);
+                        peer_status = "Sesión PC en curso · esperando audio".into();
+                    }
+                }
             }
             Ok::<_, anyhow::Error>(())
         }
         .await;
+        let peer_active = peer_running.is_some();
+        let status = peer_status.clone();
+        let _ = ui.upgrade_in_event_loop(move |ui| {
+            ui.set_peer_active(peer_active);
+            ui.set_peer_status(status.into());
+        });
         if !polling || result.is_err() {
             let error = result.err().map(|e| format!("{e:#}"));
             let _ = ui.upgrade_in_event_loop(move |ui| {
@@ -386,13 +485,26 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             });
         }
     }
+    if let Some(handle) = peer_running {
+        let _ = handle.stop();
+    }
 }
 #[cfg(windows)]
 async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::Weak<AppWindow>) {
     let mut running: Option<server::WindowsServerHandle> = None;
+    let mut peer_running: Option<PeerHandle> = None;
+    let mut peer_status = "Sin conexión PC a PC".to_string();
     while let Some(action) = receiver.recv().await {
         if matches!(action, Action::Quit) {
             break;
+        }
+        if peer_running.as_ref().is_some_and(PeerHandle::is_finished)
+            && let Some(handle) = peer_running.take()
+        {
+            peer_status = match handle.finish() {
+                Ok(()) => "PC remoto desconectado".into(),
+                Err(error) => format!("Conexión PC terminada: {error:#}"),
+            };
         }
         let polling = matches!(action, Action::Refresh);
         if running.as_ref().is_some_and(|handle| handle.is_finished())
@@ -461,14 +573,28 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                         running = Some(server::start_windows(state.clone()).await?);
                     }
                 }
+                Action::PeerToggle(link, mode) => {
+                    if let Some(handle) = peer_running.take() {
+                        handle.stop()?;
+                        peer_status = "PC remoto desconectado".into();
+                    } else {
+                        let profile = state.config()?.profile;
+                        peer_running = Some(PeerHandle::start(link, mode, profile)?);
+                        peer_status = "Sesión PC en curso · esperando audio".into();
+                    }
+                }
             }
             Ok::<_, anyhow::Error>(())
         }
         .await;
         let active = running.is_some();
+        let peer_active = peer_running.is_some();
+        let status = peer_status.clone();
         let error = result.err().map(|error| format!("{error:#}"));
         let _ = ui.upgrade_in_event_loop(move |ui| {
             ui.set_active(active);
+            ui.set_peer_active(peer_active);
+            ui.set_peer_status(status.into());
             ui.set_service_status(
                 if active {
                     "Servidor activo · Listo para Android"
@@ -492,6 +618,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
     }
     if let Some(handle) = running {
         let _ = handle.stop().await;
+    }
+    if let Some(handle) = peer_running {
+        let _ = handle.stop();
     }
 }
 
