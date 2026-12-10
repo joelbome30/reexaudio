@@ -251,8 +251,10 @@ async fn pc_microphone_stream_is_mono_and_uses_default_input() {
     .unwrap();
     let audio = timeout(Duration::from_secs(3), async {
         loop {
-            if let Some(Ok(Message::Binary(bytes))) = socket.next().await {
-                break bytes;
+            match socket.next().await {
+                Some(Ok(Message::Binary(bytes))) => break bytes,
+                Some(Ok(_)) => continue,
+                other => panic!("Se cerró el micrófono antes de recibir PCM: {other:?}"),
             }
         }
     })

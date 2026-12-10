@@ -283,7 +283,7 @@ async fn stream(
                     let count = count?;
                     if count == 0 { bail!("La captura de audio terminó"); }
                     filled += count;
-                    if filled == chunk_size {
+                    if filled == buffer.len() {
                         timeout(WRITE_TIMEOUT, socket.send(Message::Binary(buffer.clone().into()))).await
                             .context("El celular no recibe audio a tiempo")??;
                         filled = 0;
