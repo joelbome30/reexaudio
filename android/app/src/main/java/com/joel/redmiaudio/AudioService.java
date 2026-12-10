@@ -95,7 +95,7 @@ public class AudioService extends Service {
             if (PLAY.equals(action)) {
                 createPlayer(intent.getFloatExtra("volume", 1f));
             } else {
-                createRecorder(action, intent);
+                createRecorder(action, intent, activeSession);
             }
         } catch (Exception error) {
             Log.e("RedmiAudio", "Unable to start audio", error);
@@ -259,7 +259,7 @@ public class AudioService extends Service {
         worker.start();
     }
 
-    private void createRecorder(String action, Intent intent) {
+    private void createRecorder(String action, Intent intent, long activeSession) {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             throw new SecurityException("Falta permiso para grabar audio");
@@ -279,7 +279,7 @@ public class AudioService extends Service {
             projection = manager.getMediaProjection(intent.getIntExtra("projectionCode", 0), data);
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override public void onStop() {
-                    if (running) stopSelf();
+                    if (running && activeSession == session) stopSelf();
                 }
             }, new Handler(Looper.getMainLooper()));
             AudioPlaybackCaptureConfiguration capture = new AudioPlaybackCaptureConfiguration.Builder(projection)

@@ -433,7 +433,7 @@ public class MainActivity extends Activity {
     }
 
     private void startP2p() {
-        if (!p2pPeer.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")) {
+        if (!P2pPairing.isValid(p2pToken, p2pPeer)) {
             setP2pStatus("Escanea el QR del PC actualizado para conectar.");
             return;
         }

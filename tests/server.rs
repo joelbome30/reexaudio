@@ -312,6 +312,58 @@ async fn missing_output_and_wrong_token_reject_before_upgrade() {
     }
     shutdown(server, task).await;
 }
+
+#[tokio::test]
+async fn malformed_pcm_does_not_poison_following_session() {
+    let (dir, server, address, task) = fixture().await;
+    for (route, bad_pcm) in [("send", vec![1]), ("send-stereo", vec![1, 2])] {
+        let url = format!("ws://{address}/{}/{route}", server.state.token);
+        let (mut socket, _) = connect_async(&url).await.unwrap();
+        socket.send(Message::Binary(bad_pcm.into())).await.unwrap();
+        timeout(Duration::from_secs(3), async {
+            while let Some(message) = socket.next().await {
+                if matches!(message, Ok(Message::Close(_)) | Err(_)) {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("malformed PCM session must close");
+        let (mut next, _) = connect_async(url).await.unwrap();
+        next.send(Message::Binary(vec![1, 2, 3, 4].into()))
+            .await
+            .unwrap();
+        assert_eq!(wait_file(&dir.path().join("received.pcm")).await, [1, 2, 3, 4]);
+        next.close(None).await.unwrap();
+        std::fs::remove_file(dir.path().join("received.pcm")).unwrap();
+    }
+    shutdown(server, task).await;
+}
+
+#[tokio::test]
+async fn concurrent_sessions_are_bounded_and_release_capacity() {
+    let (_dir, server, address, task) = fixture().await;
+    let url = format!("ws://{address}/{}/listen", server.state.token);
+    let mut sockets = Vec::new();
+    for _ in 0..8 {
+        sockets.push(connect_async(&url).await.unwrap().0);
+    }
+    let ninth = connect_async(&url).await;
+    assert!(matches!(ninth, Err(Error::Http(response)) if response.status().as_u16() == 503));
+    sockets.pop().unwrap().close(None).await.unwrap();
+    timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok((socket, _)) = connect_async(&url).await {
+                sockets.push(socket);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("closed session must release its permit");
+    shutdown(server, task).await;
+}
 #[test]
 fn legacy_settings_and_token_survive_migration() {
     let dir = tempfile::tempdir().unwrap();

@@ -2,7 +2,7 @@
 
 ## Fase actual
 
-**Fase 2: 4.0.0-dev en desarrollo.** La fase 1 se publicó como [v0.3.9](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.9), desde el commit `d5abfdd`. La publicación documenta las limitaciones de verificación en hardware. La fase 3 no ha comenzado.
+**Fases 2 y 3: 4.0.0-dev en desarrollo y auditoría «devil mode» iniciada.** La fase 1 se publicó como [v0.3.9](https://github.com/joelbome30/reexaudio/releases/tag/v0.3.9), desde el commit `d5abfdd`. La publicación documenta las limitaciones de verificación en hardware. La auditoría no sustituye los criterios de aceptación aún pendientes de la fase 2.
 
 ## Línea base y problemas
 
@@ -65,7 +65,7 @@ Quedan pendientes el rediseño completo de UI, descubrimiento, dispositivos virt
 | FAIL | Distribución | Falta firmar el APK de distribución, verificar instaladores finales y generar checksums de la versión 4.0.0. |
 | BLOCKED | Matriz de audio y red reales | El usuario dispone de Windows y Android para validación manual; esta sesión todavía no ha observado sus mediciones. Falta confirmar un segundo PC y hardware Linux para Windows↔Windows, Windows↔Linux y Linux↔Linux. |
 
-La fase 3 sigue **sin iniciar**. «Devil mode» será la auditoría independiente y las pruebas intensivas de la sección 14–16 del plan, después de cerrar los criterios anteriores; la CI de esta entrega no constituye su aprobación.
+La fase 3 está **iniciada** por petición del usuario, con los primeros hallazgos y regresiones en [docs/DEVIL_MODE_4.0.0.md](docs/DEVIL_MODE_4.0.0.md). Sigue abierta: faltan fuzzing, estrés, métricas y pruebas de hardware de las secciones 14–16 del plan. La CI de esta entrega no constituye su aprobación.
 
 ## Gates para 4.0.0
 
