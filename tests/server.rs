@@ -349,7 +349,9 @@ async fn concurrent_sessions_are_bounded_and_release_capacity() {
         sockets.push(connect_async(&url).await.unwrap().0);
     }
     let ninth = connect_async(&url).await;
-    assert!(matches!(ninth, Err(Error::Http(response)) if response.status().as_u16() == 503));
+    assert!(
+        matches!(ninth, Err(Error::Http(response)) if response.status().as_u16() == 503)
+    );
     sockets.pop().unwrap().close(None).await.unwrap();
     timeout(Duration::from_secs(3), async {
         loop {
