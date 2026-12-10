@@ -10,7 +10,7 @@ use crate::{
 use crate::{audio_windows, server};
 use anyhow::{Context, Result};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::{net::UdpSocket, time::Duration};
+use std::{net::UdpSocket, sync::{Arc, atomic::{AtomicU8, Ordering}}, time::Duration};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 slint::include_modules!();
@@ -31,30 +31,44 @@ enum Action {
 struct PeerHandle {
     cancel: CancellationToken,
     thread: std::thread::JoinHandle<Result<()>>,
+    ready: Arc<AtomicU8>,
+    mode: Mode,
 }
 
 impl PeerHandle {
     fn start(link: String, mode: Mode, profile: Profile) -> Result<Self> {
-        let link = link.trim().split('?').next().unwrap_or("");
-        let base = if let Some(rest) = link.strip_prefix("http://") {
-            format!("ws://{rest}")
-        } else if let Some(rest) = link.strip_prefix("https://") {
-            format!("wss://{rest}")
-        } else {
-            link.to_string()
-        };
+        let base = peer::normalize_link(&link)?;
         peer::peer_url(&base, peer::endpoint(mode), profile)?;
         let cancel = CancellationToken::new();
         let stopped = cancel.clone();
+        let ready = Arc::new(AtomicU8::new(0));
+        let thread_ready = ready.clone();
         let thread = std::thread::Builder::new()
             .name("reexaudio-peer".into())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                runtime.block_on(peer::run_reconnecting(&base, mode, profile, &stopped))
+                runtime.block_on(peer::run_reconnecting_with_status(
+                    &base,
+                    mode,
+                    profile,
+                    &stopped,
+                    Some(thread_ready.as_ref()),
+                ))
             })?;
-        Ok(Self { cancel, thread })
+        Ok(Self { cancel, thread, ready, mode })
+    }
+
+    fn status(&self) -> &'static str {
+        let channels = self.ready.load(Ordering::Acquire);
+        if channels == if self.mode == Mode::Duplex { 2 } else { 1 } {
+            "PC remoto conectado · audio activo"
+        } else if channels > 0 {
+            "PC remoto conectado · preparando segundo flujo"
+        } else {
+            "Conectando con el PC remoto…"
+        }
     }
 
     fn is_finished(&self) -> bool {
@@ -136,6 +150,21 @@ fn send(ui: &AppWindow, sender: &mpsc::Sender<Action>, action: Action) {
             ui.set_feedback("Hay una operación pendiente. Inténtalo de nuevo.".into());
         }
     }
+}
+
+fn local_network_address() -> Result<std::net::IpAddr> {
+    // Multicast stays on the local link and also works on an offline LAN.
+    // Some VPNs do not have a multicast route; use the usual route as a fallback.
+    for destination in ["224.0.0.1:9", "1.1.1.1:80"] {
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        if socket.connect(destination).is_ok() {
+            let address = socket.local_addr()?.ip();
+            if !address.is_unspecified() && !address.is_loopback() {
+                return Ok(address);
+            }
+        }
+    }
+    anyhow::bail!("No hay una dirección de red local disponible")
 }
 pub fn run() -> Result<()> {
     let (state, cfg) = match State::load().and_then(|state| {
@@ -458,6 +487,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             Ok::<_, anyhow::Error>(())
         }
         .await;
+        if let Some(handle) = &peer_running {
+            peer_status = handle.status().into();
+        }
         let peer_active = peer_running.is_some();
         let status = peer_status.clone();
         let _ = ui.upgrade_in_event_loop(move |ui| {
@@ -582,6 +614,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             Ok::<_, anyhow::Error>(())
         }
         .await;
+        if let Some(handle) = &peer_running {
+            peer_status = handle.status().into();
+        }
         let active = running.is_some();
         let peer_active = peer_running.is_some();
         let status = peer_status.clone();
@@ -662,10 +697,7 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
                 "Escanea este QR en Android, pulsa Buscar celular y elige tu teléfono.".to_string(),
             )
         } else {
-            let sock = UdpSocket::bind("0.0.0.0:0")?;
-            sock.connect("1.1.1.1:80")
-                .context("No hay una ruta de red local disponible")?;
-            let address = sock.local_addr()?.ip();
+            let address = local_network_address()?;
             (
                 format!(
                     "http://{address}:53317/{}?profile={}",
@@ -677,10 +709,7 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
         };
         #[cfg(windows)]
         let (base, note) = {
-            let sock = UdpSocket::bind("0.0.0.0:0")?;
-            sock.connect("1.1.1.1:80")
-                .context("No hay una ruta de red local disponible")?;
-            let address = sock.local_addr()?.ip();
+            let address = local_network_address()?;
             (
                 format!(
                     "http://{address}:53317/{}?profile={}",

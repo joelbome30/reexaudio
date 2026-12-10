@@ -2,7 +2,7 @@
 use crate::config::{Profile, State};
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
-use std::time::Duration;
+use std::{sync::atomic::{AtomicU8, Ordering}, time::Duration};
 use tokio::time::{Instant, interval, timeout};
 use tokio_tungstenite::{
     connect_async,
@@ -44,30 +44,60 @@ pub fn endpoint(mode: Mode) -> &'static str {
 }
 
 pub fn peer_url(base: &str, endpoint: &str, profile: Profile) -> Result<String> {
-    let base = base.trim_end_matches('/');
-    if !(base.starts_with("ws://") || base.starts_with("wss://"))
-        || base.contains('?')
-        || base.contains('#')
-        || base.split('/').count() != 4
-        || base.ends_with('/')
-    {
-        bail!("Usa ws://IP:53317/TOKEN o wss://HOST/TOKEN");
-    }
+    let base = normalize_link(base)?;
     Ok(format!("{base}/{endpoint}?profile={}", profile.name()))
 }
 
+/// Accepts the same pairing link that the desktop QR and Android client use.
+/// The query contains Android profile hints, while this client selects its own profile.
+pub fn normalize_link(link: &str) -> Result<String> {
+    let link = link.trim();
+    let uri: tokio_tungstenite::tungstenite::http::Uri = link
+        .parse()
+        .context("Enlace de emparejamiento inválido")?;
+    let scheme = match uri.scheme_str() {
+        Some("http" | "ws") => "ws",
+        Some("https" | "wss") => "wss",
+        _ => bail!("Usa el enlace http:// o ws:// que muestra el otro PC"),
+    };
+    let authority = uri
+        .authority()
+        .context("Falta la dirección del otro PC")?;
+    if authority.as_str().contains('@') || uri.host().is_none() || link.contains('#') {
+        bail!("Dirección de emparejamiento inválida");
+    }
+    let token = uri.path().strip_prefix('/').unwrap_or("");
+    if token.is_empty()
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        bail!("El enlace debe contener un único token de emparejamiento");
+    }
+    Ok(format!("{scheme}://{authority}/{token}"))
+}
+
 pub async fn run(base: &str, mode: Mode, profile: Profile) -> Result<()> {
+    run_with_status(base, mode, profile, None).await
+}
+
+async fn run_with_status(
+    base: &str,
+    mode: Mode,
+    profile: Profile,
+    ready: Option<&AtomicU8>,
+) -> Result<()> {
     let cfg = State::load()?.config()?;
     if mode == Mode::Duplex {
         // A microphone source cannot recapture the received speaker signal.
         tokio::try_join!(
-            receive(base, Source::Microphone, profile, &cfg.reverse_sink),
-            send(base, Source::Microphone, profile),
+            receive(base, Source::Microphone, profile, &cfg.reverse_sink, ready),
+            send(base, Source::Microphone, profile, ready),
         )?;
     } else {
         match mode {
-            Mode::Receive(source) => receive(base, source, profile, &cfg.reverse_sink).await?,
-            Mode::Send(source) => send(base, source, profile).await?,
+            Mode::Receive(source) => receive(base, source, profile, &cfg.reverse_sink, ready).await?,
+            Mode::Send(source) => send(base, source, profile, ready).await?,
             Mode::Duplex => unreachable!(),
         }
     }
@@ -80,12 +110,25 @@ pub async fn run_reconnecting(
     profile: Profile,
     cancel: &CancellationToken,
 ) -> Result<()> {
+    run_reconnecting_with_status(base, mode, profile, cancel, None).await
+}
+
+pub async fn run_reconnecting_with_status(
+    base: &str,
+    mode: Mode,
+    profile: Profile,
+    cancel: &CancellationToken,
+    ready: Option<&AtomicU8>,
+) -> Result<()> {
     let mut delay = 1u64;
     loop {
+        if let Some(ready) = ready {
+            ready.store(0, Ordering::Release);
+        }
         let started = Instant::now();
         let result = tokio::select! {
             _ = cancel.cancelled() => return Ok(()),
-            result = run(base, mode, profile) => result,
+            result = run_with_status(base, mode, profile, ready) => result,
         };
         match result {
             Ok(()) => return Ok(()),
@@ -126,7 +169,13 @@ fn retryable(error: &anyhow::Error) -> bool {
     }
 }
 
-async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> Result<()> {
+async fn receive(
+    base: &str,
+    source: Source,
+    profile: Profile,
+    output: &str,
+    ready: Option<&AtomicU8>,
+) -> Result<()> {
     let route = endpoint(Mode::Receive(source));
     let url = peer_url(base, route, profile)?;
     let (mut socket, _) = timeout(Duration::from_secs(10), connect_async(&url))
@@ -135,6 +184,9 @@ async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> 
         .context("No se pudo conectar al otro PC")?;
     let channels = if source == Source::Desktop { 2 } else { 1 };
     let mut playback = LocalPlayback::open(output, channels, profile).await?;
+    if let Some(ready) = ready {
+        ready.fetch_add(1, Ordering::AcqRel);
+    }
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
     loop {
@@ -159,7 +211,7 @@ async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> 
     }
 }
 
-async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
+async fn send(base: &str, source: Source, profile: Profile, ready: Option<&AtomicU8>) -> Result<()> {
     let route = endpoint(Mode::Send(source));
     let url = peer_url(base, route, profile)?;
     let (mut socket, _) = timeout(Duration::from_secs(10), connect_async(&url))
@@ -167,6 +219,9 @@ async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
         .context("El otro PC no respondió a tiempo")?
         .context("No se pudo conectar al otro PC")?;
     let mut capture = LocalCapture::open(source, profile).await?;
+    if let Some(ready) = ready {
+        ready.fetch_add(1, Ordering::AcqRel);
+    }
     let mut heartbeat = interval(Duration::from_secs(10));
     let mut last_seen = Instant::now();
     loop {
@@ -331,8 +386,19 @@ mod tests {
             peer_url("ws://127.0.0.1:53317/secret", "listen", Profile::Balanced).unwrap(),
             "ws://127.0.0.1:53317/secret/listen?profile=balanced"
         );
-        assert!(peer_url("http://127.0.0.1:53317/secret", "listen", Profile::Balanced).is_err());
+        assert_eq!(
+            peer_url(
+                "http://127.0.0.1:53317/secret?profile=performance",
+                "listen",
+                Profile::Balanced
+            )
+            .unwrap(),
+            "ws://127.0.0.1:53317/secret/listen?profile=balanced"
+        );
         assert!(peer_url("ws://127.0.0.1:53317", "listen", Profile::Balanced).is_err());
+        assert!(peer_url("ws://127.0.0.1:53317/a/b", "listen", Profile::Balanced).is_err());
+        assert!(peer_url("ws://user@127.0.0.1/secret", "listen", Profile::Balanced).is_err());
+        assert!(peer_url("redmiaudio://p2p/secret", "listen", Profile::Balanced).is_err());
     }
 
     #[test]

@@ -9,7 +9,7 @@ async fn main() -> Result<()> {
     let args = std::env::args().collect::<Vec<_>>();
     if args.len() != 3 {
         bail!(
-            "Uso: reexaudio-peer ws://IP:53317/TOKEN <receive-desktop|receive-microphone|send-desktop|send-microphone|duplex>"
+            "Uso: reexaudio-peer http://IP:53317/TOKEN <receive-desktop|receive-microphone|send-desktop|send-microphone|duplex>"
         );
     }
     let mode = match args[2].as_str() {
