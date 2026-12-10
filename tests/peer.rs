@@ -142,3 +142,47 @@ async fn peer_cli_uses_qr_link_for_send_receive_and_duplex() {
         .unwrap()
         .unwrap();
 }
+
+#[tokio::test]
+async fn peer_reconnects_after_server_restart() {
+    let (dir, server, address, task) = fixture().await;
+    let url = format!("http://{address}/{}", server.state.token);
+    let server_pcm = dir.path().join("physical-server.pcm");
+    let child = peer(&dir, &url, "send-microphone").spawn().unwrap();
+    wait_pcm(&server_pcm).await;
+
+    server.cancel.cancel();
+    server.tasks.close();
+    timeout(Duration::from_secs(5), server.tasks.wait())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
+    std::fs::remove_file(&server_pcm).unwrap();
+
+    let mut restarted = Server::new(State::at(dir.path().join("server-state")).unwrap());
+    restarted.capture_program = dir.path().join("parec");
+    restarted.playback_program = dir.path().join("pacat");
+    let listener = tokio::net::TcpListener::bind(&address).await.unwrap();
+    let cancelled = restarted.cancel.clone();
+    let app = restarted.router();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(cancelled.cancelled_owned())
+            .await
+            .unwrap();
+    });
+    wait_pcm(&server_pcm).await;
+    stop(child).await;
+    restarted.cancel.cancel();
+    restarted.tasks.close();
+    timeout(Duration::from_secs(5), restarted.tasks.wait())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
+}
