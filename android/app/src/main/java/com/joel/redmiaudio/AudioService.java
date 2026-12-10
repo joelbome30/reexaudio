@@ -38,6 +38,7 @@ public class AudioService extends Service {
     public static final String STOP = "com.joel.redmiaudio.STOP";
     public static volatile String mode = "Detenido";
     public static volatile String connectionStatus = "Detenido";
+    public static volatile String activePairing = "";
 
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build();
@@ -109,6 +110,7 @@ public class AudioService extends Service {
         String profileName = new String[]{"performance", "balanced", "quality"}[profile];
         Request request = new Request.Builder().url(pairing.replaceFirst("^http", "ws")
                 + endpoint + "?profile=" + profileName).build();
+        activePairing = pairing;
         int[] reconnectAttempts = {0};
         Handler reconnectHandler = new Handler(Looper.getMainLooper());
         connectSocket(request, action, activeSession, reconnectAttempts, reconnectHandler);
@@ -323,6 +325,7 @@ public class AudioService extends Service {
     private void cleanup() {
         running = false;
         session++;
+        activePairing = "";
         WebSocket oldSocket = socket;
         socket = null;
         if (oldSocket != null) oldSocket.cancel();

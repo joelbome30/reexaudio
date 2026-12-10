@@ -69,10 +69,10 @@ public class MainActivity extends Activity {
         pairing = getPreferences(MODE_PRIVATE).getString("pairing", "");
         p2pToken = getPreferences(MODE_PRIVATE).getString("p2pToken", "");
         p2pPeer = getPreferences(MODE_PRIVATE).getString("p2pPeer", "");
-        if (!p2pToken.isEmpty()) pairing = "";
+        if (!p2pToken.isEmpty()) pairing = AudioService.activePairing;
 
         buildInterface();
-        if (!p2pToken.isEmpty()) startP2p();
+        if (!p2pToken.isEmpty() && pairing.isEmpty() && "Detenido".equals(AudioService.mode)) startP2p();
     }
 
     private void buildInterface() {

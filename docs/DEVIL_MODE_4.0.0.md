@@ -8,6 +8,7 @@ Estado: **en curso**. Esta auditoría empieza antes de cerrar la fase 2 por peti
 | --- | --- | --- | --- |
 | Alta | El QR Wi-Fi Direct de Windows no incluye `peer`; Android rechazaba siempre el valor vacío antes de iniciar descubrimiento. | `src/desktop.rs` genera `redmiaudio://p2p/<token>?profile=...` en Windows; `MainActivity.startP2p()` exigía una MAC incluso cuando `discoverPc()` ya contempla el modo sin MAC. | `P2pPairing.isValid` acepta un par vacío con token válido y conserva la MAC obligatoriamente bien formada cuando existe. `P2pPairingTest` cubre QR Windows, QR Linux y entradas inválidas. Falta validar el enlace WinRT real. |
 | Media | Al sustituir una sesión de captura interna de Android, el callback tardío `MediaProjection.onStop()` de la sesión anterior podía llamar `stopSelf()` sobre la nueva. | `cleanup()` detiene la proyección anterior y `onStartCommand()` pone `running = true` para la nueva; el callback solo comprobaba `running`. | El callback ahora comprueba también el identificador de sesión que lo creó. Falta reproducir cierre y reinicio repetidos en teléfono. |
+| Media | Reabrir la actividad durante una sesión Wi-Fi Direct activa podía romperla. | `MainActivity.onCreate()` vaciaba siempre `pairing` y llamaba `startP2p()`; si ya había grupo, esa ruta ejecutaba `removeGroup()`. | La actividad recupera el enlace de la sesión de audio activa y solo renegocia cuando no existe uno. Falta probar recreación de actividad en Android real. |
 
 ## Áreas revisadas y límites
 
