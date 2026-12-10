@@ -9,7 +9,7 @@ use std::{
 use tokio::time::{Instant, interval, timeout};
 use tokio_tungstenite::{
     connect_async,
-    tungstenite::{Error as WebSocketError, Message},
+    tungstenite::{Error as WebSocketError, Message, error::ProtocolError},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -162,7 +162,8 @@ fn retryable(error: &anyhow::Error) -> bool {
         Some(
             WebSocketError::Io(_)
             | WebSocketError::ConnectionClosed
-            | WebSocketError::AlreadyClosed,
+            | WebSocketError::AlreadyClosed
+            | WebSocketError::Protocol(ProtocolError::ResetWithoutClosingHandshake),
         ) => true,
         Some(WebSocketError::Http(response)) => {
             matches!(response.status().as_u16(), 408 | 429 | 503)
@@ -411,6 +412,9 @@ mod tests {
     #[test]
     fn reconnects_only_for_transport_failures() {
         assert!(retryable(&WebSocketError::ConnectionClosed.into()));
+        assert!(retryable(
+            &WebSocketError::Protocol(ProtocolError::ResetWithoutClosingHandshake).into()
+        ));
         assert!(!retryable(&anyhow::anyhow!("Dispositivo de audio ausente")));
     }
 }
