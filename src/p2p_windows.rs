@@ -45,9 +45,8 @@ impl Drop for Link {
 }
 
 pub async fn discover() -> Result<Vec<DeviceInformation>> {
-    let selector = WiFiDirectDevice::GetDeviceSelector2(
-        WiFiDirectDeviceSelectorType::AssociationEndpoint,
-    )?;
+    let selector =
+        WiFiDirectDevice::GetDeviceSelector2(WiFiDirectDeviceSelectorType::AssociationEndpoint)?;
     let operation = DeviceInformation::FindAllAsyncAqsFilter(&selector)?;
     let devices = match timeout(Duration::from_secs(20), operation.clone().into_future()).await {
         Ok(result) => result?,
@@ -83,13 +82,15 @@ pub async fn connect(device: &DeviceInformation, token: &str) -> Result<Link> {
     let parameters = WiFiDirectConnectionParameters::new()?;
     parameters.SetGroupOwnerIntent(0)?;
     let operation = WiFiDirectDevice::FromIdAsync2(&device.Id()?, &parameters)?;
-    let link = Link(match timeout(Duration::from_secs(30), operation.clone().into_future()).await {
-        Ok(result) => result?,
-        Err(error) => {
-            let _ = operation.Cancel();
-            return Err(error).context("Windows no pudo formar el grupo Wi-Fi Direct a tiempo");
-        }
-    });
+    let link = Link(
+        match timeout(Duration::from_secs(30), operation.clone().into_future()).await {
+            Ok(result) => result?,
+            Err(error) => {
+                let _ = operation.Cancel();
+                return Err(error).context("Windows no pudo formar el grupo Wi-Fi Direct a tiempo");
+            }
+        },
+    );
     let endpoints = link.0.GetConnectionEndpointPairs()?;
     for index in 0..endpoints.Size()? {
         let pair = endpoints.GetAt(index)?;

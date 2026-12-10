@@ -542,7 +542,11 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
         }
         if wifi_link.as_ref().is_some_and(|link| !link.connected()) {
             wifi_link = None;
-            let _ = return_auto_status(&ui, "Wi-Fi Direct desconectado. Vuelve a enlazar el celular.").await;
+            let _ = return_auto_status(
+                &ui,
+                "Wi-Fi Direct desconectado. Vuelve a enlazar el celular.",
+            )
+            .await;
         }
         let polling = matches!(action, Action::Refresh);
         if running.as_ref().is_some_and(|handle| handle.is_finished())
@@ -603,7 +607,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     state.save(&cfg)?;
                 }
                 Action::SearchP2p => {
-                    winrt.as_ref().map_err(|error| anyhow::anyhow!("{error:#}"))?;
+                    winrt
+                        .as_ref()
+                        .map_err(|error| anyhow::anyhow!("{error:#}"))?;
                     wifi_peers.clear();
                     ui.upgrade_in_event_loop(|ui| ui.set_p2p_peers(items(Vec::new())))?;
                     return_auto_status(&ui, "Buscando celulares por Wi-Fi Direct…").await?;

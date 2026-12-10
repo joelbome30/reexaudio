@@ -17,7 +17,7 @@
 | BLOCKED | Al reiniciar audio Android, un hilo antiguo podía actuar sobre la nueva sesión o sobre una pista liberada. | El bucle comprobaba `running`, reutilizado por sesiones nuevas, y consultaba `currentTrack` dos veces. | Hilo asociado a su sesión y referencias locales a pista/grabador; falta prueba de cierre/reinicio en dispositivo. |
 | BLOCKED | No existe una línea base medida de latencia, CPU, RAM, batería ni estabilidad prolongada. | Hay Windows y Android disponibles para una prueba manual, pero esta sesión no controla ambos dispositivos ni dispone de instrumentación de energía. Tampoco hay un equipo Linux confirmado. | Ejecutar primero la matriz Windows↔Android y después las combinaciones PC a PC con hardware Linux y Windows antes de afirmar resultados. |
 | BLOCKED | Inventario de audio y red del Windows local. | `Get-CimInstance Win32_SoundDevice` y `Get-NetAdapter` devolvieron «Acceso denegado» en este entorno. | Comprobar dispositivos en una sesión Windows con acceso al sistema antes de probar audio o Wi-Fi Direct. |
-| BLOCKED | Wi‑Fi Direct Windows no está implementado. | La implementación actual usa NetworkManager en Linux y la UI de Windows oculta P2P. | Trabajo de fase 2; validar con adaptador Windows compatible y teléfono Android reales. |
+| BLOCKED | Wi‑Fi Direct Windows queda por validar en hardware. | La rama de desarrollo incorpora descubrimiento y conexión WinRT y reutiliza la confirmación del QR de Android. | Probar con un adaptador Windows compatible y un teléfono Android. |
 | BLOCKED | El workflow de release publica un APK de depuración. | `.github/workflows/linux-release.yml` usa `assembleDebug`; no hay firma de distribución configurada. | Definir y verificar el empaquetado oficial antes de publicar una versión estable. |
 
 ## Pruebas y evidencias
@@ -50,13 +50,13 @@ Primera entrega en la rama `phase2-4.0.0-dev`: rutas nuevas para micrófono mono
 
 Entrega de prueba posterior: el cliente CLI y la GUI aceptan directamente el enlace HTTP del QR; el estado PC a PC distingue conexión abierta de reintentos y el QR de red local intenta la ruta multicast local antes de la ruta predeterminada. `tests/peer.rs` ejercita los binarios reales con PCM controlado en los modos enviar, recibir y dúplex, y comprueba rechazo de token. [CI del commit `033f38e`](https://github.com/joelbome30/reexaudio/actions/runs/48454379152): Linux, Windows y Android terminaron con éxito; el ZIP Linux de CI contiene binarios, instalador, licencias y guía de prueba. Los procesos PCM de esa prueba no prueban altavoces ni micrófonos físicos. El procedimiento manual está en [docs/TEST_PC_TO_PC.md](docs/TEST_PC_TO_PC.md).
 
-Quedan pendientes el rediseño completo de UI, descubrimiento, selección de entrada, dispositivos virtuales del sistema, prevención de todos los bucles de audio, Wi-Fi Direct Windows, DSP, cifrado y la matriz real de hardware. El modo dúplex actual intercambia micrófonos para evitar el bucle digital directo; no reemplaza la cancelación de eco acústico. La salida de audio remoto se reproduce dentro de ReExAudio y todavía no aparece como dispositivo virtual utilizable por otras aplicaciones. Esta entrega no constituye la aceptación de fase 2.
+Quedan pendientes el rediseño completo de UI, descubrimiento, selección de entrada, dispositivos virtuales del sistema, prevención de todos los bucles de audio, validación de Wi-Fi Direct Windows, DSP, cifrado y la matriz real de hardware. El modo dúplex actual intercambia micrófonos para evitar el bucle digital directo; no reemplaza la cancelación de eco acústico. La salida de audio remoto se reproduce dentro de ReExAudio y todavía no aparece como dispositivo virtual utilizable por otras aplicaciones. Esta entrega no constituye la aceptación de fase 2.
 
 ### Pendientes para cerrar fase 2 antes de iniciar «devil mode» de fase 3
 
 | Estado | Requisito | Criterio todavía sin cumplir |
 | --- | --- | --- |
-| FAIL | Wi-Fi Direct Windows | Falta descubrimiento, emparejamiento y transporte nativos por WinRT/Win32. Requiere después ensayo Windows↔Android con adaptadores compatibles. |
+| BLOCKED | Wi-Fi Direct Windows | Validar el flujo WinRT con Windows y Android reales. La primera implementación cubre el enlace iniciado por Windows hacia Android. |
 | FAIL | Dispositivos remotos PC a PC | El audio remoto no se expone aún como entrada/salida virtual para otras aplicaciones ni permite seleccionar el micrófono de entrada por nombre. |
 | FAIL | Motor de audio y DSP | Faltan Opus opcional, jitter adaptativo, compensación de reloj, ecualizador de diez bandas, limitador, reducción de ruido y cancelación de eco verificable. |
 | FAIL | Seguridad | El token limita el acceso, pero el audio local aún viaja por WebSocket sin cifrado y no existe gestión/revocación de dispositivos de confianza. |
