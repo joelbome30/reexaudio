@@ -20,5 +20,9 @@ async fn main() -> Result<()> {
         "duplex" => Mode::Duplex,
         _ => bail!("Modo desconocido: {}", args[2]),
     };
-    reexaudio::peer::run(&args[1], mode, Profile::Balanced).await
+    let cancel = tokio_util::sync::CancellationToken::new();
+    tokio::select! {
+        result = reexaudio::peer::run_reconnecting(&args[1], mode, Profile::Balanced, &cancel) => result,
+        signal = tokio::signal::ctrl_c() => { signal?; Ok(()) },
+    }
 }

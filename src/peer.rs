@@ -4,7 +4,8 @@ use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio::time::{Instant, interval, timeout};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{connect_async, tungstenite::{Error as WebSocketError, Message}};
+use tokio_util::sync::CancellationToken;
 
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
@@ -70,11 +71,55 @@ pub async fn run(base: &str, mode: Mode, profile: Profile) -> Result<()> {
     Ok(())
 }
 
+pub async fn run_reconnecting(
+    base: &str,
+    mode: Mode,
+    profile: Profile,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let mut delay = 1u64;
+    loop {
+        let started = Instant::now();
+        let result = tokio::select! {
+            _ = cancel.cancelled() => return Ok(()),
+            result = run(base, mode, profile) => result,
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(error) if retryable(&error) => {
+                eprintln!("Conexión PC interrumpida; reintentando en {delay} s");
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(()),
+                    _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+                }
+                delay = if started.elapsed() > Duration::from_secs(30) {
+                    1
+                } else {
+                    (delay * 2).min(8)
+                };
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn retryable(error: &anyhow::Error) -> bool {
+    if error.downcast_ref::<tokio::time::error::Elapsed>().is_some() {
+        return true;
+    }
+    match error.downcast_ref::<WebSocketError>() {
+        Some(WebSocketError::Io(_) | WebSocketError::ConnectionClosed | WebSocketError::AlreadyClosed) => true,
+        Some(WebSocketError::Http(response)) => matches!(response.status().as_u16(), 408 | 429 | 503),
+        _ => false,
+    }
+}
+
 async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> Result<()> {
     let route = endpoint(Mode::Receive(source));
     let url = peer_url(base, route, profile)?;
-    let (mut socket, _) = connect_async(&url)
+    let (mut socket, _) = timeout(Duration::from_secs(10), connect_async(&url))
         .await
+        .context("El otro PC no respondió a tiempo")?
         .context("No se pudo conectar al otro PC")?;
     let channels = if source == Source::Desktop { 2 } else { 1 };
     let mut playback = LocalPlayback::open(output, channels, profile).await?;
@@ -90,12 +135,12 @@ async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> 
                     last_seen = Instant::now();
                     playback.write(&bytes).await?;
                 }
-                Some(Ok(Message::Close(_))) | None => bail!("El PC remoto cerró el audio"),
+                Some(Ok(Message::Close(_))) | None => return Err(WebSocketError::ConnectionClosed.into()),
                 Some(Ok(_)) => last_seen = Instant::now(),
                 Some(Err(error)) => return Err(error.into()),
             },
             _ = heartbeat.tick() => {
-                if last_seen.elapsed() > PEER_TIMEOUT { bail!("El PC remoto dejó de responder"); }
+                if last_seen.elapsed() > PEER_TIMEOUT { return Err(anyhow::Error::new(WebSocketError::ConnectionClosed).context("El PC remoto dejó de responder")); }
                 timeout(WRITE_TIMEOUT, socket.send(Message::Ping(Vec::new().into()))).await??;
             }
         }
@@ -105,8 +150,9 @@ async fn receive(base: &str, source: Source, profile: Profile, output: &str) -> 
 async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
     let route = endpoint(Mode::Send(source));
     let url = peer_url(base, route, profile)?;
-    let (mut socket, _) = connect_async(&url)
+    let (mut socket, _) = timeout(Duration::from_secs(10), connect_async(&url))
         .await
+        .context("El otro PC no respondió a tiempo")?
         .context("No se pudo conectar al otro PC")?;
     let mut capture = LocalCapture::open(source, profile).await?;
     let mut heartbeat = interval(Duration::from_secs(10));
@@ -118,12 +164,12 @@ async fn send(base: &str, source: Source, profile: Profile) -> Result<()> {
                 timeout(WRITE_TIMEOUT, socket.send(Message::Binary(data.into()))).await??;
             }
             message = socket.next() => match message {
-                Some(Ok(Message::Close(_))) | None => bail!("El PC remoto cerró el audio"),
+                Some(Ok(Message::Close(_))) | None => return Err(WebSocketError::ConnectionClosed.into()),
                 Some(Ok(_)) => last_seen = Instant::now(),
                 Some(Err(error)) => return Err(error.into()),
             },
             _ = heartbeat.tick() => {
-                if last_seen.elapsed() > PEER_TIMEOUT { bail!("El PC remoto dejó de responder"); }
+                if last_seen.elapsed() > PEER_TIMEOUT { return Err(anyhow::Error::new(WebSocketError::ConnectionClosed).context("El PC remoto dejó de responder")); }
                 timeout(WRITE_TIMEOUT, socket.send(Message::Ping(Vec::new().into()))).await??;
             }
         }
@@ -275,5 +321,11 @@ mod tests {
         );
         assert!(peer_url("http://127.0.0.1:53317/secret", "listen", Profile::Balanced).is_err());
         assert!(peer_url("ws://127.0.0.1:53317", "listen", Profile::Balanced).is_err());
+    }
+
+    #[test]
+    fn reconnects_only_for_transport_failures() {
+        assert!(retryable(&WebSocketError::ConnectionClosed.into()));
+        assert!(!retryable(&anyhow::anyhow!("Dispositivo de audio ausente")));
     }
 }

@@ -52,12 +52,7 @@ impl PeerHandle {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                runtime.block_on(async {
-                    tokio::select! {
-                        _ = stopped.cancelled() => Ok(()),
-                        result = peer::run(&base, mode, profile) => result,
-                    }
-                })
+                runtime.block_on(peer::run_reconnecting(&base, mode, profile, &stopped))
             })?;
         Ok(Self { cancel, thread })
     }
