@@ -48,7 +48,7 @@ Type=Application
 Name=ReExAudio
 Comment=Escuchar el PC en Android y enviar audio al PC
 Exec={quoted(destination / 'reexaudio', desktop=True)}
-Icon=audio-headphones
+Icon=reexaudio
 Terminal=false
 Categories=AudioVideo;Audio;
 StartupWMClass=reexaudio
@@ -60,11 +60,18 @@ StartupWMClass=reexaudio
     if any(not path.is_file() for path in binaries):
         parser.error("Faltan los binarios. Ejecuta cargo build --release --locked -j 2 primero.")
     targets = [destination / source.name for source in binaries]
+    icon = project / "packaging/reexaudio.png"
+    if not icon.is_file():
+        parser.error("Falta el icono packaging/reexaudio.png.")
+    icon_target = Path.home() / ".local/share/icons/hicolor/512x512/apps/reexaudio.png"
+    desktop_file = Path.home() / ".local/share/applications/redmi-audio.desktop"
     apk = next((file for file in (project / "app.apk", project / "android/app/build/outputs/apk/debug/app-debug.apk") if file.exists()), None)
     unit_file = Path.home() / ".config/systemd/user/redmi-audio.service"
     apk_unchanged = same(apk, destination / "app.apk") if apk else not (destination / "app.apk").exists()
     if (all(same(source, target) for source, target in zip(binaries, targets))
             and unit_file.is_file() and unit_file.read_text() == unit
+            and desktop_file.is_file() and desktop_file.read_text() == desktop
+            and same(icon, icon_target)
             and not (destination / "p2p.py").exists() and apk_unchanged):
         return
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "redmi-audio.service"]).returncode == 0:
@@ -81,6 +88,8 @@ StartupWMClass=reexaudio
     shutil.copy2(project / "THIRD_PARTY.md", destination / "THIRD_PARTY.md")
     shutil.copy2(project / "vendor/material-1.1.0/LICENSE.md", destination / "Material-LICENSE.md")
     shutil.copy2(project / "vendor/Slint-LICENSE.md", destination / "Slint-LICENSE.md")
+    icon_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(icon, icon_target)
     if apk is not None:
         shutil.copy2(apk, destination / "app.apk")
     elif (destination / "app.apk").exists():
@@ -88,9 +97,8 @@ StartupWMClass=reexaudio
     units = Path.home() / ".config/systemd/user"
     units.mkdir(parents=True, exist_ok=True)
     (units / "redmi-audio.service").write_text(unit)
-    apps = Path.home() / ".local/share/applications"
-    apps.mkdir(parents=True, exist_ok=True)
-    (apps / "redmi-audio.desktop").write_text(desktop)
+    desktop_file.parent.mkdir(parents=True, exist_ok=True)
+    desktop_file.write_text(desktop)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     print("ReExAudio instalado. Abre ReExAudio desde el menú de aplicaciones.")
 

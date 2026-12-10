@@ -48,7 +48,24 @@ Matriz de aceptación: para cada combinación de sistemas, verificar PC→PC, PC
 
 Primera entrega en la rama `phase2-4.0.0-dev`: rutas nuevas para micrófono mono y audio de escritorio estéreo, cliente PC a PC en CLI y controles básicos en Slint para enviar, recibir y usar ambos sentidos con micrófonos. Reutiliza el token y WebSocket actuales; reconecta con backoff ante cortes de transporte. Las rutas Android originales se conservan. [CI del commit `b1e05e8`](https://github.com/joelbome30/reexaudio/actions/runs/48441022682): formato, Clippy, pruebas y compilación aprobados en Windows/Linux; Android compila y pasa lint/pruebas unitarias.
 
+Entrega de prueba posterior: el cliente CLI y la GUI aceptan directamente el enlace HTTP del QR; el estado PC a PC distingue conexión abierta de reintentos y el QR de red local intenta la ruta multicast local antes de la ruta predeterminada. `tests/peer.rs` ejercita los binarios reales con PCM controlado en los modos enviar, recibir y dúplex, y comprueba rechazo de token. [CI del commit `033f38e`](https://github.com/joelbome30/reexaudio/actions/runs/48454379152): Linux, Windows y Android terminaron con éxito; el ZIP Linux de CI contiene binarios, instalador, licencias y guía de prueba. Los procesos PCM de esa prueba no prueban altavoces ni micrófonos físicos. El procedimiento manual está en [docs/TEST_PC_TO_PC.md](docs/TEST_PC_TO_PC.md).
+
 Quedan pendientes el rediseño completo de UI, descubrimiento, selección de entrada, dispositivos virtuales del sistema, prevención de todos los bucles de audio, Wi-Fi Direct Windows, DSP, cifrado y la matriz real de hardware. El modo dúplex actual intercambia micrófonos para evitar el bucle digital directo; no reemplaza la cancelación de eco acústico. La salida de audio remoto se reproduce dentro de ReExAudio y todavía no aparece como dispositivo virtual utilizable por otras aplicaciones. Esta entrega no constituye la aceptación de fase 2.
+
+### Pendientes para cerrar fase 2 antes de iniciar «devil mode» de fase 3
+
+| Estado | Requisito | Criterio todavía sin cumplir |
+| --- | --- | --- |
+| FAIL | Wi-Fi Direct Windows | Falta descubrimiento, emparejamiento y transporte nativos por WinRT/Win32. Requiere después ensayo Windows↔Android con adaptadores compatibles. |
+| FAIL | Dispositivos remotos PC a PC | El audio remoto no se expone aún como entrada/salida virtual para otras aplicaciones ni permite seleccionar el micrófono de entrada por nombre. |
+| FAIL | Motor de audio y DSP | Faltan Opus opcional, jitter adaptativo, compensación de reloj, ecualizador de diez bandas, limitador, reducción de ruido y cancelación de eco verificable. |
+| FAIL | Seguridad | El token limita el acceso, pero el audio local aún viaja por WebSocket sin cifrado y no existe gestión/revocación de dispositivos de confianza. |
+| FAIL | Conectividad y sesiones | Falta descubrimiento PC a PC, selección automática de transporte, favoritos, detección de ciclos y gestión de múltiples flujos independientes en la GUI. |
+| FAIL | UI y diagnóstico | Faltan el rediseño de escritorio y Android, temas completos, accesibilidad, bandeja, controles multimedia y métricas reales de latencia, jitter, CPU y buffers. |
+| FAIL | Distribución | Falta firmar el APK de distribución, verificar instaladores finales y generar checksums de la versión 4.0.0. |
+| BLOCKED | Matriz de audio y red reales | Este entorno no ofrece un par de PC y un Android controlados para medir Windows↔Windows, Windows↔Linux, Linux↔Linux y regresión Android con hardware. |
+
+La fase 3 sigue **sin iniciar**. «Devil mode» será la auditoría independiente y las pruebas intensivas de la sección 14–16 del plan, después de cerrar los criterios anteriores; la CI de esta entrega no constituye su aprobación.
 
 ## Gates para 4.0.0
 

@@ -6,7 +6,7 @@ Esta guía usa la rama `phase2-4.0.0-dev`, no la release estable 0.3.9. Descarga
 
 1. Usa dos PC en la misma red local, o con conectividad IP directa. Anota el sistema operativo y la versión de cada uno, el commit y los dispositivos de audio.
 2. Abre ReExAudio en el PC **B**. En Linux instala primero el servicio y cambia **Conexión** a **Wi-Fi local**. En ambos sistemas, selecciona los altavoces físicos en **Ajustes** y pulsa **Iniciar audio** si el servidor no está activo. Si A es Linux y va a usar `send-desktop`, inicia también el audio de A para habilitar su monitor de escritorio.
-3. Copia el enlace `http://IP:53317/TOKEN?profile=...` de B. En el PC **A**, abre ReExAudio y pega el enlace en **PC a PC**, o ejecuta `reexaudio-peer '<enlace>' receive-desktop`. En PowerShell usa `& .\reexaudio-peer.exe '<enlace>' receive-desktop`.
+3. Copia el enlace `http://IP:53317/TOKEN?profile=...` de B. En el PC **A**, abre ReExAudio y pega el enlace en **PC a PC**, o ejecuta `~/.local/lib/reexaudio/reexaudio-peer '<enlace>' receive-desktop` en Linux. En PowerShell usa `& .\reexaudio-peer.exe '<enlace>' receive-desktop` desde la carpeta extraída.
 4. Si no conecta, comprueba que B escucha en el puerto TCP 53317, que el firewall permite ReExAudio en la red privada y que A puede abrir la página del enlace en un navegador. El token del enlace da acceso al audio: compártelo solo con el PC de prueba.
 
 El estado de la interfaz cambia a **PC remoto conectado · audio activo** cuando el transporte y los dispositivos locales están abiertos. **Conectando** indica que aún se está estableciendo el enlace o que se está reintentando. Un cierre por token incorrecto o dispositivo ausente debe mostrar un error, no quedarse como conexión activa.

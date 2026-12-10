@@ -27,6 +27,10 @@ jobs:
         run: cargo test --locked --all-targets -j 2 -- --nocapture
       - name: Build Linux smoke binaries
         run: cargo build --locked --bins -j 2
+      - name: Check Linux desktop installer
+        run: |
+          python3 install.py --dry-run | grep -q 'Icon=reexaudio'
+          test -f packaging/reexaudio.png
       - uses: actions/upload-artifact@v4
         with:
           name: reexaudio-linux-smoke
@@ -35,6 +39,7 @@ jobs:
             target/debug/reexaudio-server
             target/debug/reexaudio-peer
             install.py
+            packaging/reexaudio.png
             README.md
             THIRD_PARTY.md
             docs/TEST_PC_TO_PC.md

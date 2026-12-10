@@ -34,7 +34,7 @@ La versión 0.3.9 está en [Releases](https://github.com/joelbome30/reexaudio/re
 Inicia ReExAudio en el PC al que vas a conectar y copia su enlace de emparejamiento en el otro PC. El cliente `reexaudio-peer` acepta el enlace HTTP del QR y los modos `receive-desktop`, `receive-microphone`, `send-desktop`, `send-microphone` y `duplex`. Por ejemplo:
 
 ```text
-reexaudio-peer 'http://192.168.1.20:53317/TOKEN?profile=balanced' duplex
+~/.local/lib/reexaudio/reexaudio-peer 'http://192.168.1.20:53317/TOKEN?profile=balanced' duplex
 ```
 
 `duplex` intercambia micrófonos en ambos sentidos; así evita la realimentación digital de la captura de altavoces. Para escuchar el escritorio remoto usa `receive-desktop` de forma independiente. También puedes pegar el enlace en la sección **PC a PC** de la ventana. En Linux, selecciona **Wi-Fi local** antes de copiar el enlace para otro PC y elige una salida física antes de escuchar. Esta función preliminar reintenta cortes de transporte con backoff; aún no incluye descubrimiento automático ni dispositivos de audio virtuales del sistema. Sigue la [guía de prueba PC a PC](docs/TEST_PC_TO_PC.md) para comprobar cada combinación.
