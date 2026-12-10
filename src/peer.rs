@@ -32,8 +32,8 @@ pub enum Mode {
 
 pub fn endpoint(mode: Mode) -> &'static str {
     match mode {
-        Mode::Receive(Source::Desktop) | Mode::Duplex => "listen",
-        Mode::Receive(Source::Microphone) => "microphone",
+        Mode::Receive(Source::Desktop) => "listen",
+        Mode::Receive(Source::Microphone) | Mode::Duplex => "microphone",
         Mode::Send(Source::Desktop) => "send-stereo",
         Mode::Send(Source::Microphone) => "send",
     }
@@ -57,7 +57,7 @@ pub async fn run(base: &str, mode: Mode, profile: Profile) -> Result<()> {
     if mode == Mode::Duplex {
         // A microphone source cannot recapture the received speaker signal.
         tokio::try_join!(
-            receive(base, Source::Desktop, profile, &cfg.reverse_sink),
+            receive(base, Source::Microphone, profile, &cfg.reverse_sink),
             send(base, Source::Microphone, profile),
         )?;
     } else {
@@ -237,7 +237,11 @@ struct LocalPlayback {
 impl LocalPlayback {
     async fn open(output: &str, channels: usize, _profile: Profile) -> Result<Self> {
         Ok(Self {
-            device: crate::audio_windows::Playback::start(output)?,
+            device: if channels == 2 {
+                crate::audio_windows::Playback::start_stereo(output)?
+            } else {
+                crate::audio_windows::Playback::start(output)?
+            },
             channels,
         })
     }

@@ -189,19 +189,28 @@ impl Capture {
 struct PlaybackState {
     queue: VecDeque<i16>,
     phase: f64,
-    current: f32,
-    next: f32,
+    current: [f32; 2],
+    next: [f32; 2],
     step: f64,
+    wire_channels: usize,
 }
 
 impl PlaybackState {
-    fn sample(&mut self) -> f32 {
+    fn frame(&mut self) -> [f32; 2] {
         while self.phase >= 1.0 {
             self.current = self.next;
-            self.next = self.queue.pop_front().unwrap_or(0) as f32 / 32768.0;
+            for channel in 0..self.wire_channels {
+                self.next[channel] = self.queue.pop_front().unwrap_or(0) as f32 / 32768.0;
+            }
+            if self.wire_channels == 1 {
+                self.next[1] = self.next[0];
+            }
             self.phase -= 1.0;
         }
-        let value = self.current + (self.next - self.current) * self.phase as f32;
+        let value = [
+            self.current[0] + (self.next[0] - self.current[0]) * self.phase as f32,
+            self.current[1] + (self.next[1] - self.current[1]) * self.phase as f32,
+        ];
         self.phase += self.step;
         value
     }
@@ -214,6 +223,14 @@ pub struct Playback {
 
 impl Playback {
     pub fn start(output_name: &str) -> Result<Self> {
+        Self::start_channels(output_name, 1)
+    }
+
+    pub fn start_stereo(output_name: &str) -> Result<Self> {
+        Self::start_channels(output_name, 2)
+    }
+
+    fn start_channels(output_name: &str, wire_channels: usize) -> Result<Self> {
         let host = cpal::default_host();
         let device = if output_name.is_empty() {
             host.default_output_device()
@@ -229,11 +246,12 @@ impl Playback {
             bail!("La salida de audio no tiene canales");
         }
         let state = Arc::new(Mutex::new(PlaybackState {
-            queue: VecDeque::with_capacity(MAX_QUEUED_SAMPLES),
+            queue: VecDeque::with_capacity(MAX_QUEUED_SAMPLES * wire_channels),
             phase: 1.0,
-            current: 0.0,
-            next: 0.0,
+            current: [0.0; 2],
+            next: [0.0; 2],
             step: WIRE_RATE / config.sample_rate as f64,
+            wire_channels,
         }));
         let error = |error| eprintln!("Reproducción WASAPI: {error}");
         let stream = match supported.sample_format() {
@@ -244,7 +262,7 @@ impl Playback {
                     move |data: &mut [f32], _| {
                         let mut audio = state.lock().unwrap();
                         for frame in data.chunks_mut(channels) {
-                            frame.fill(audio.sample());
+                            copy_frame(frame, device_frame(audio.frame(), channels));
                         }
                     },
                     error,
@@ -258,7 +276,8 @@ impl Playback {
                     move |data: &mut [i16], _| {
                         let mut audio = state.lock().unwrap();
                         for frame in data.chunks_mut(channels) {
-                            frame.fill((audio.sample() * i16::MAX as f32) as i16);
+                            let pair = device_frame(audio.frame(), channels);
+                            copy_frame(frame, pair.map(|sample| (sample * i16::MAX as f32) as i16));
                         }
                     },
                     error,
@@ -272,7 +291,8 @@ impl Playback {
                     move |data: &mut [u16], _| {
                         let mut audio = state.lock().unwrap();
                         for frame in data.chunks_mut(channels) {
-                            frame.fill(((audio.sample() + 1.0) * 32767.5) as u16);
+                            let pair = device_frame(audio.frame(), channels);
+                            copy_frame(frame, pair.map(|sample| ((sample + 1.0) * 32767.5) as u16));
                         }
                     },
                     error,
@@ -289,39 +309,39 @@ impl Playback {
     }
 
     pub fn enqueue(&self, bytes: &[u8]) -> Result<()> {
-        if !bytes.len().is_multiple_of(2) {
-            bail!("PCM mono s16le incompleto");
-        }
         let mut audio = self.state.lock().unwrap();
-        enqueue_pcm(&mut audio.queue, bytes);
+        let channels = audio.wire_channels;
+        if !bytes.len().is_multiple_of(channels * 2) {
+            bail!("PCM s16le incompleto");
+        }
+        enqueue_pcm(&mut audio.queue, bytes, MAX_QUEUED_SAMPLES * channels);
         Ok(())
     }
 
     pub fn enqueue_stereo(&self, bytes: &[u8]) -> Result<()> {
-        self.enqueue(&downmix_stereo(bytes)?)
+        self.enqueue(bytes)
     }
 }
 
-fn downmix_stereo(bytes: &[u8]) -> Result<Vec<u8>> {
-    if !bytes.len().is_multiple_of(4) {
-        bail!("PCM estéreo s16le incompleto");
+fn copy_frame<T: Copy>(target: &mut [T], pair: [T; 2]) {
+    if let Some((left, tail)) = target.split_first_mut() {
+        *left = pair[0];
+        tail.fill(pair[1]);
     }
-    let mono = bytes
-        .chunks_exact(4)
-        .flat_map(|frame| {
-            let left = i16::from_le_bytes([frame[0], frame[1]]) as i32;
-            let right = i16::from_le_bytes([frame[2], frame[3]]) as i32;
-            ((left + right) / 2) as i16
-        })
-        .flat_map(i16::to_le_bytes)
-        .collect::<Vec<_>>();
-    Ok(mono)
 }
 
-fn enqueue_pcm(queue: &mut VecDeque<i16>, bytes: &[u8]) {
+fn device_frame(pair: [f32; 2], channels: usize) -> [f32; 2] {
+    if channels == 1 {
+        [(pair[0] + pair[1]) * 0.5; 2]
+    } else {
+        pair
+    }
+}
+
+fn enqueue_pcm(queue: &mut VecDeque<i16>, bytes: &[u8], limit: usize) {
     let samples = bytes.as_chunks::<2>().0;
-    let samples = &samples[samples.len().saturating_sub(MAX_QUEUED_SAMPLES)..];
-    let discard = (queue.len() + samples.len()).saturating_sub(MAX_QUEUED_SAMPLES);
+    let samples = &samples[samples.len().saturating_sub(limit)..];
+    let discard = (queue.len() + samples.len()).saturating_sub(limit);
     queue.drain(..discard);
     queue.extend(samples.iter().map(|sample| i16::from_le_bytes(*sample)));
 }
@@ -338,7 +358,7 @@ mod tests {
         let bytes = (0..MAX_QUEUED_SAMPLES + 100)
             .flat_map(|sample| (sample as i16).to_le_bytes())
             .collect::<Vec<_>>();
-        enqueue_pcm(&mut queue, &bytes);
+        enqueue_pcm(&mut queue, &bytes, MAX_QUEUED_SAMPLES);
         assert_eq!(queue.len(), MAX_QUEUED_SAMPLES);
         assert_eq!(queue.front(), Some(&(100_i16)));
         assert_eq!(queue.back(), Some(&((MAX_QUEUED_SAMPLES + 99) as i16)));
@@ -346,15 +366,19 @@ mod tests {
     }
 
     #[test]
-    fn stereo_downmix_preserves_frame_alignment_and_avoids_overflow() {
-        let pcm = [i16::MAX, i16::MAX, i16::MIN, i16::MAX]
-            .into_iter()
-            .flat_map(i16::to_le_bytes)
-            .collect::<Vec<_>>();
-        let mixed = downmix_stereo(&pcm).unwrap();
-        assert_eq!(mixed.len(), 4);
-        assert_eq!(i16::from_le_bytes([mixed[0], mixed[1]]), i16::MAX);
-        assert_eq!(i16::from_le_bytes([mixed[2], mixed[3]]), 0);
-        assert!(downmix_stereo(&pcm[..3]).is_err());
+    fn stereo_playback_preserves_independent_channels() {
+        let mut audio = PlaybackState {
+            queue: VecDeque::from([i16::MAX, i16::MIN]),
+            phase: 1.0,
+            current: [0.0; 2],
+            next: [0.0; 2],
+            step: 1.0,
+            wire_channels: 2,
+        };
+        let _ = audio.frame();
+        let frame = audio.frame();
+        assert!(frame[0] > 0.9);
+        assert!(frame[1] < -0.9);
+        assert_eq!(device_frame([1.0, -1.0], 1), [0.0, 0.0]);
     }
 }

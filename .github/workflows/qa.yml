@@ -23,7 +23,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -j 2 -- -D warnings
       - name: Rust tests
-        run: cargo test --locked --all-targets -j 2
+        timeout-minutes: 12
+        run: cargo test --locked --all-targets -j 2 -- --nocapture
       - name: Build Linux smoke binaries
         run: cargo build --locked --bins -j 2
       - uses: actions/upload-artifact@v4
@@ -46,7 +47,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Rust tests
-        run: cargo test --locked --all-targets
+        timeout-minutes: 12
+        run: cargo test --locked --all-targets -- --nocapture
       - name: Build Windows smoke binaries
         run: cargo build --locked --bins
       - name: Package Windows smoke build

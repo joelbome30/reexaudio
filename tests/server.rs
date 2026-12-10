@@ -262,7 +262,10 @@ async fn pc_microphone_stream_is_mono_and_uses_default_input() {
     let args = String::from_utf8(wait_file(&dir.path().join("capture.args")).await).unwrap();
     assert!(args.contains("--device=@DEFAULT_SOURCE@"));
     assert!(args.contains("--channels=1"));
-    socket.close(None).await.unwrap();
+    timeout(Duration::from_secs(3), socket.close(None))
+        .await
+        .unwrap()
+        .unwrap();
     shutdown(server, task).await;
 }
 
@@ -282,7 +285,10 @@ async fn pc_stereo_stream_reaches_selected_speakers() {
     let args = String::from_utf8(wait_file(&dir.path().join("playback.args")).await).unwrap();
     assert!(args.contains("--device=physical-test"));
     assert!(args.contains("--channels=2"));
-    socket.close(None).await.unwrap();
+    timeout(Duration::from_secs(3), socket.close(None))
+        .await
+        .unwrap()
+        .unwrap();
     shutdown(server, task).await;
 }
 #[tokio::test]

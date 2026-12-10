@@ -368,7 +368,11 @@ async fn stream_windows(
     let playback = if listening {
         None
     } else {
-        Some(crate::audio_windows::Playback::start(sink)?)
+        Some(if direction == "send-stereo" {
+            crate::audio_windows::Playback::start_stereo(sink)?
+        } else {
+            crate::audio_windows::Playback::start(sink)?
+        })
     };
     let (_, _, base_chunk_size) = profile.audio();
     let chunk_size = if direction == "microphone" {
