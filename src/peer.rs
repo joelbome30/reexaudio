@@ -4,7 +4,10 @@ use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio::time::{Instant, interval, timeout};
-use tokio_tungstenite::{connect_async, tungstenite::{Error as WebSocketError, Message}};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Error as WebSocketError, Message},
+};
 use tokio_util::sync::CancellationToken;
 
 #[cfg(target_os = "linux")]
@@ -104,12 +107,21 @@ pub async fn run_reconnecting(
 }
 
 fn retryable(error: &anyhow::Error) -> bool {
-    if error.downcast_ref::<tokio::time::error::Elapsed>().is_some() {
+    if error
+        .downcast_ref::<tokio::time::error::Elapsed>()
+        .is_some()
+    {
         return true;
     }
     match error.downcast_ref::<WebSocketError>() {
-        Some(WebSocketError::Io(_) | WebSocketError::ConnectionClosed | WebSocketError::AlreadyClosed) => true,
-        Some(WebSocketError::Http(response)) => matches!(response.status().as_u16(), 408 | 429 | 503),
+        Some(
+            WebSocketError::Io(_)
+            | WebSocketError::ConnectionClosed
+            | WebSocketError::AlreadyClosed,
+        ) => true,
+        Some(WebSocketError::Http(response)) => {
+            matches!(response.status().as_u16(), 408 | 429 | 503)
+        }
         _ => false,
     }
 }
