@@ -545,8 +545,14 @@ public class MainActivity extends Activity {
         manager.discoverPeers(channel, new WifiP2pManager.ActionListener() {
             public void onSuccess() {
                 if (generation != p2pGeneration) return;
-                setP2pStatus("Buscando el PC del QR. En el PC pulsa Buscar celular y Conectar P2P.");
-                pollPc(manager, channel, generation, 0);
+                if (p2pPeer.isEmpty()) {
+                    // The PC discovers and initiates the Wi-Fi Direct connection.
+                    setP2pStatus("En el PC, pulsa Buscar celular y Conectar P2P.");
+                    pollGroup(manager, channel, generation, 0);
+                } else {
+                    setP2pStatus("Buscando el PC del QR. En el PC pulsa Buscar celular y Conectar P2P.");
+                    pollPc(manager, channel, generation, 0);
+                }
             }
             public void onFailure(int reason) {
                 if (generation == p2pGeneration)

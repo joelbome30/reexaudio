@@ -1,5 +1,7 @@
 //! Wi-Fi Direct discovery through D-Bus, activation through NetworkManager,
 //! and the Android QR-token handshake. No Python process is involved.
+pub use crate::pairing::confirm_peer;
+use crate::pairing::validate_token;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     collections::HashMap,
@@ -7,11 +9,7 @@ use std::{
     path::PathBuf,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 use zbus::{
     Connection, Proxy,
     zvariant::{OwnedObjectPath, Value},
@@ -217,14 +215,6 @@ fn address_from_iw(details: &str, parent: &str) -> Result<String> {
     bail!("No se pudo leer la dirección Wi-Fi Direct del PC")
 }
 
-fn validate_token(token: &str) -> Result<()> {
-    ensure!(
-        !token.is_empty() && !token.contains(['\r', '\n']),
-        "Token de emparejamiento inválido"
-    );
-    Ok(())
-}
-
 fn gateway_from_cidr(cidr: &str) -> Result<Ipv4Addr> {
     let (ip, prefix) = cidr
         .split_once('/')
@@ -237,25 +227,6 @@ fn gateway_from_cidr(cidr: &str) -> Result<Ipv4Addr> {
     );
     let mask = u32::MAX.checked_shl(32 - prefix).unwrap_or(0);
     Ok(Ipv4Addr::from((ip & mask) + 1))
-}
-
-/// Authenticate against the phone's pairing listener before starting PC audio.
-pub async fn confirm_peer(address: SocketAddr, token: &str) -> Result<()> {
-    validate_token(token)?;
-    let mut peer = timeout(Duration::from_secs(10), TcpStream::connect(address))
-        .await
-        .context("El celular no respondió al emparejamiento")??;
-    timeout(Duration::from_secs(5), async {
-        peer.write_all(format!("{token}\n").as_bytes()).await?;
-        let mut response = [0; 3];
-        peer.read_exact(&mut response).await?;
-        if &response != b"OK\n" {
-            bail!("El celular no confirmó la conexión");
-        }
-        Ok(())
-    })
-    .await
-    .context("El celular no confirmó la conexión a tiempo")?
 }
 
 #[cfg(test)]

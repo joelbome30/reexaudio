@@ -87,9 +87,18 @@ async fn run_with_status(
     profile: Profile,
     ready: Option<&AtomicU8>,
 ) -> Result<()> {
-    let cfg = State::load()?.config()?;
+    let state = State::load()?;
+    let base = normalize_link(base)?;
+    if base
+        .rsplit_once('/')
+        .is_some_and(|(_, token)| token == state.token)
+    {
+        bail!("El enlace pertenece a este PC. Usa el enlace del otro equipo");
+    }
+    let cfg = state.config()?;
+    let base = base.as_str();
     if mode == Mode::Duplex {
-        // A microphone source cannot recapture the received speaker signal.
+        // Avoid capturing the desktop mix in full duplex. Use headphones to prevent acoustic echo.
         tokio::try_join!(
             receive(base, Source::Microphone, profile, &cfg.reverse_sink, ready),
             send(base, Source::Microphone, profile, ready),

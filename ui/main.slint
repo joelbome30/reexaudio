@@ -82,7 +82,7 @@ export component AppWindow inherits MaterialWindow {
                 padding: 24px;
                 spacing: 16px;
                 Label { text: "ReExAudio " + root.version; font-size: 22px; }
-                Hint { text: root.supports-direct ? "Audio entre Linux y Android." : "Audio entre Windows y Android, en tu red local."; }
+                Hint { text: "Audio entre Windows, Linux y Android."; }
                 AboutSlint { }
                 TextButton { text: "Cerrar"; clicked => { about.close(); } }
             }

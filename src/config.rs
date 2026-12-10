@@ -63,7 +63,7 @@ impl Default for Config {
             reverse_sink: String::new(),
             pc_audio: true,
             volume: 100,
-            connection: "direct".into(),
+            connection: if cfg!(windows) { "local" } else { "direct" }.into(),
             profile: Profile::Balanced,
             dark: true,
             accent: 0,

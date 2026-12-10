@@ -1,12 +1,14 @@
-#![cfg(target_os = "linux")]
-
-use reexaudio::p2p::{WifiDirect, confirm_peer};
+use reexaudio::pairing::confirm_peer;
+#[cfg(target_os = "linux")]
+use reexaudio::p2p::WifiDirect;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
 };
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 #[ignore = "requires NetworkManager and a local Wi-Fi Direct adapter"]
 async fn discovers_peers_on_local_adapter() {
@@ -49,6 +51,7 @@ async fn rejects_negative_and_truncated_confirmations() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn failed_activation_removes_networkmanager_profile() {
     let dir = tempfile::tempdir().unwrap();
@@ -82,6 +85,7 @@ esac
     );
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn invalid_peer_is_rejected_before_running_networkmanager() {
     let wifi = WifiDirect::with_nmcli("/nonexistent/nmcli".into());

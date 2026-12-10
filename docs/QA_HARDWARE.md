@@ -32,6 +32,14 @@ Repite la siguiente matriz con Windows↔Windows, Windows↔Linux y Linux↔Linu
 
 Las pruebas automatizadas deben cubrir negociación, autorización, límites de mensajes/colas, dirección de flujo, cancelación y reconexión. Los resultados de sonido y latencia necesitan equipos reales.
 
+## Wi-Fi Direct Windows a Android
+
+1. Instala el APK y abre ReExAudio en Windows con los artefactos del mismo commit.
+2. Selecciona **Wi-Fi Direct · P2P** en Windows y escanea el QR en el teléfono. Concede el permiso de dispositivos cercanos.
+3. En Windows, pulsa **Buscar celular**, elige el teléfono y pulsa **Conectar P2P**. Acepta las solicitudes del sistema en los dos equipos.
+4. Comprueba que el teléfono puede escuchar el PC, enviar su micrófono y enviar audio interno. Para verificar que el enlace es directo, mantén activada la radio Wi-Fi en ambos y desconéctalos del router durante el ensayo. Registra el modelo del adaptador, la versión de Windows, la versión de Android y los errores que aparezcan.
+5. Cambia Windows a **Wi-Fi local**, vuelve a escanear el QR y prueba audio en ambos sentidos por el router.
+
 ## Registro de resultados
 
 | Commit | Caso | Plataforma/equipos | Estado | Métrica y enlace a evidencia | Defecto asociado |

@@ -7,10 +7,8 @@ use crate::{
     peer::{self, Mode, Source},
 };
 #[cfg(windows)]
-use crate::{audio_windows, server};
-#[cfg(target_os = "linux")]
-use anyhow::Context;
-use anyhow::Result;
+use crate::{audio_windows, p2p_windows, server};
+use anyhow::{Context, Result};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{
     net::UdpSocket,
@@ -183,13 +181,6 @@ fn local_network_address() -> Result<std::net::IpAddr> {
 pub fn run() -> Result<()> {
     let (state, cfg) = match State::load().and_then(|state| {
         let cfg = state.config()?;
-        #[cfg(windows)]
-        let mut cfg = cfg;
-        #[cfg(windows)]
-        {
-            cfg.connection = "local".into();
-            state.save(&cfg)?;
-        }
         Ok((state, cfg))
     }) {
         Ok(loaded) => loaded,
@@ -214,7 +205,6 @@ pub fn run() -> Result<()> {
     ui.set_dark(cfg.dark);
     ui.set_accent(cfg.accent as i32);
     ui.set_direct(cfg.connection == "direct");
-    ui.set_supports_direct(cfg!(target_os = "linux"));
     ui.set_audio_in_background(cfg!(target_os = "linux"));
     ui.set_pc_audio(cfg.pc_audio);
     ui.set_volume(cfg.volume as f32);
@@ -532,6 +522,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
 }
 #[cfg(windows)]
 async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::Weak<AppWindow>) {
+    let winrt = p2p_windows::WinRt::initialize();
+    let mut wifi_peers = Vec::new();
+    let mut wifi_link: Option<p2p_windows::Link> = None;
     let mut running: Option<server::WindowsServerHandle> = None;
     let mut peer_running: Option<PeerHandle> = None;
     let mut peer_status = "Sin conexión PC a PC".to_string();
@@ -546,6 +539,10 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Ok(()) => "PC remoto desconectado".into(),
                 Err(error) => format!("Conexión PC terminada: {error:#}"),
             };
+        }
+        if wifi_link.as_ref().is_some_and(|link| !link.connected()) {
+            wifi_link = None;
+            let _ = return_auto_status(&ui, "Wi-Fi Direct desconectado. Vuelve a enlazar el celular.").await;
         }
         let polling = matches!(action, Action::Refresh);
         if running.as_ref().is_some_and(|handle| handle.is_finished())
@@ -584,11 +581,16 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Action::Pairing => pairing(&state, &ui).await?,
                 Action::Save(mut cfg) => {
                     let previous = state.config()?;
-                    cfg.connection = "local".into();
                     if let Some(seen) = previous.extra.get("tutorial_seen") {
                         cfg.extra.insert("tutorial_seen".into(), seen.clone());
                     }
-                    let changed = previous.profile != cfg.profile;
+                    if previous.connection != cfg.connection {
+                        wifi_link = None;
+                        wifi_peers.clear();
+                        ui.upgrade_in_event_loop(|ui| ui.set_p2p_peers(items(Vec::new())))?;
+                    }
+                    let changed =
+                        previous.connection != cfg.connection || previous.profile != cfg.profile;
                     state.save(&cfg)?;
                     audio_windows::set_volume(cfg.volume);
                     if changed {
@@ -601,11 +603,41 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     state.save(&cfg)?;
                 }
                 Action::SearchP2p => {
-                    anyhow::bail!("Wi-Fi Direct todavía no está disponible en Windows");
+                    winrt.as_ref().map_err(|error| anyhow::anyhow!("{error:#}"))?;
+                    wifi_peers.clear();
+                    ui.upgrade_in_event_loop(|ui| ui.set_p2p_peers(items(Vec::new())))?;
+                    return_auto_status(&ui, "Buscando celulares por Wi-Fi Direct…").await?;
+                    wifi_peers = p2p_windows::discover().await?;
+                    let labels = wifi_peers
+                        .iter()
+                        .map(|peer| peer.Name().map(|name| name.to_string()))
+                        .collect::<windows::core::Result<Vec<_>>>()?;
+                    ui.upgrade_in_event_loop(move |ui| {
+                        ui.set_pairing_note(
+                            if labels.is_empty() {
+                                "No se encontró el celular. Reintenta en Android y busca de nuevo."
+                            } else {
+                                "Elige tu celular y pulsa Conectar P2P."
+                            }
+                            .into(),
+                        );
+                        ui.set_p2p_peers(items(labels));
+                        ui.set_p2p_peer_index(0);
+                    })?;
                 }
                 Action::ConnectP2p(index) => {
-                    let _ = index;
-                    anyhow::bail!("Wi-Fi Direct todavía no está disponible en Windows");
+                    let phone = wifi_peers
+                        .get(index)
+                        .context("Busca el celular antes de conectar")?;
+                    wifi_link = None;
+                    return_auto_status(&ui, "Acepta la solicitud de conexión si aparece.").await?;
+                    let link = p2p_windows::connect(phone, &state.token).await?;
+                    if running.is_none() {
+                        running = Some(server::start_windows(state.clone()).await?);
+                    }
+                    wifi_link = Some(link);
+                    return_auto_status(&ui, "Celular conectado. Inicia el audio desde Android.")
+                        .await?;
                 }
                 Action::Toggle => {
                     if let Some(handle) = running.take() {
@@ -668,7 +700,6 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn return_auto_status(ui: &slint::Weak<AppWindow>, message: &str) -> Result<()> {
     let message = message.to_string();
     ui.upgrade_in_event_loop(move |ui| ui.set_pairing_note(message.into()))?;
@@ -722,7 +753,16 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
             )
         };
         #[cfg(windows)]
-        let (base, note) = {
+        let (base, note) = if cfg.connection == "direct" {
+            (
+                format!(
+                    "redmiaudio://p2p/{}?profile={}",
+                    state.token,
+                    cfg.profile.name()
+                ),
+                "Escanea el QR en Android. Después pulsa Buscar celular en Windows.".to_string(),
+            )
+        } else {
             let address = local_network_address()?;
             (
                 format!(

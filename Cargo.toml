@@ -7,7 +7,7 @@ build = "build.rs"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:slint", "dep:slint-build", "dep:qrcode"]
+desktop = ["dep:slint", "dep:slint-build", "dep:qrcode", "dep:windows"]
 
 [dependencies]
 anyhow = "1"
@@ -26,6 +26,7 @@ zbus = { version = "5.19", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 cpal = "0.18.2"
+windows = { version = "0.62.2", optional = true, features = ["Devices_Enumeration", "Devices_WiFiDirect", "Networking", "Win32_System_WinRT"] }
 getrandom = "0.3"
 
 [build-dependencies]
