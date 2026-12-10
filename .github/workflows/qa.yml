@@ -34,6 +34,12 @@ jobs:
             target/debug/reexaudio
             target/debug/reexaudio-server
             target/debug/reexaudio-peer
+            install.py
+            README.md
+            THIRD_PARTY.md
+            docs/TEST_PC_TO_PC.md
+            vendor/material-1.1.0/LICENSE.md
+            vendor/Slint-LICENSE.md
           retention-days: 7
 
   windows:
@@ -61,6 +67,7 @@ jobs:
           Copy-Item packaging/README-Windows.txt smoke/
           Copy-Item packaging/Install-ReExAudio.ps1 smoke/
           Copy-Item THIRD_PARTY.md smoke/
+          Copy-Item docs/TEST_PC_TO_PC.md smoke/
       - uses: actions/download-artifact@v4
         with:
           name: reexaudio-android-smoke

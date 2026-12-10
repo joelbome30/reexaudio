@@ -8,9 +8,18 @@ use crate::{
 };
 #[cfg(windows)]
 use crate::{audio_windows, server};
-use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::Result;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::{net::UdpSocket, sync::{Arc, atomic::{AtomicU8, Ordering}}, time::Duration};
+use std::{
+    net::UdpSocket,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+    time::Duration,
+};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 slint::include_modules!();
@@ -57,7 +66,12 @@ impl PeerHandle {
                     Some(thread_ready.as_ref()),
                 ))
             })?;
-        Ok(Self { cancel, thread, ready, mode })
+        Ok(Self {
+            cancel,
+            thread,
+            ready,
+            mode,
+        })
     }
 
     fn status(&self) -> &'static str {

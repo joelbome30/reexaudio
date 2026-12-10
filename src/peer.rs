@@ -2,7 +2,10 @@
 use crate::config::{Profile, State};
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
-use std::{sync::atomic::{AtomicU8, Ordering}, time::Duration};
+use std::{
+    sync::atomic::{AtomicU8, Ordering},
+    time::Duration,
+};
 use tokio::time::{Instant, interval, timeout};
 use tokio_tungstenite::{
     connect_async,
@@ -52,17 +55,14 @@ pub fn peer_url(base: &str, endpoint: &str, profile: Profile) -> Result<String> 
 /// The query contains Android profile hints, while this client selects its own profile.
 pub fn normalize_link(link: &str) -> Result<String> {
     let link = link.trim();
-    let uri: tokio_tungstenite::tungstenite::http::Uri = link
-        .parse()
-        .context("Enlace de emparejamiento inválido")?;
+    let uri: tokio_tungstenite::tungstenite::http::Uri =
+        link.parse().context("Enlace de emparejamiento inválido")?;
     let scheme = match uri.scheme_str() {
         Some("http" | "ws") => "ws",
         Some("https" | "wss") => "wss",
         _ => bail!("Usa el enlace http:// o ws:// que muestra el otro PC"),
     };
-    let authority = uri
-        .authority()
-        .context("Falta la dirección del otro PC")?;
+    let authority = uri.authority().context("Falta la dirección del otro PC")?;
     if authority.as_str().contains('@') || uri.host().is_none() || link.contains('#') {
         bail!("Dirección de emparejamiento inválida");
     }
@@ -96,7 +96,9 @@ async fn run_with_status(
         )?;
     } else {
         match mode {
-            Mode::Receive(source) => receive(base, source, profile, &cfg.reverse_sink, ready).await?,
+            Mode::Receive(source) => {
+                receive(base, source, profile, &cfg.reverse_sink, ready).await?
+            }
             Mode::Send(source) => send(base, source, profile, ready).await?,
             Mode::Duplex => unreachable!(),
         }
@@ -211,7 +213,12 @@ async fn receive(
     }
 }
 
-async fn send(base: &str, source: Source, profile: Profile, ready: Option<&AtomicU8>) -> Result<()> {
+async fn send(
+    base: &str,
+    source: Source,
+    profile: Profile,
+    ready: Option<&AtomicU8>,
+) -> Result<()> {
     let route = endpoint(Mode::Send(source));
     let url = peer_url(base, route, profile)?;
     let (mut socket, _) = timeout(Duration::from_secs(10), connect_async(&url))

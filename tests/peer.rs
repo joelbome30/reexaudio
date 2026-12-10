@@ -4,7 +4,10 @@
 use reexaudio::{config::State, server::Server};
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Stdio, time::Duration};
 use tempfile::TempDir;
-use tokio::{process::{Child, Command}, time::timeout};
+use tokio::{
+    process::{Child, Command},
+    time::timeout,
+};
 
 fn script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
     let path = dir.join(name);
@@ -39,9 +42,7 @@ async fn fixture() -> (TempDir, Server, String, tokio::task::JoinHandle<()>) {
     let mut server = Server::new(server_state);
     server.capture_program = capture;
     server.playback_program = playback;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = server.router();
     let cancelled = server.cancel.clone();
@@ -122,10 +123,13 @@ async fn peer_cli_uses_qr_link_for_send_receive_and_duplex() {
     stop(child).await;
 
     let bad_url = format!("http://{address}/wrong-token");
-    let result = timeout(Duration::from_secs(5), peer(&dir, &bad_url, "send-microphone").output())
-        .await
-        .unwrap()
-        .unwrap();
+    let result = timeout(
+        Duration::from_secs(5),
+        peer(&dir, &bad_url, "send-microphone").output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(!result.status.success());
 
     server.cancel.cancel();
@@ -133,5 +137,8 @@ async fn peer_cli_uses_qr_link_for_send_receive_and_duplex() {
     timeout(Duration::from_secs(5), server.tasks.wait())
         .await
         .unwrap();
-    timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+    timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
 }
