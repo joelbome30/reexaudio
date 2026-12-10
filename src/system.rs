@@ -36,6 +36,15 @@ pub async fn sinks() -> Result<Vec<(String, String)>> {
         })
         .collect())
 }
+pub async fn microphones() -> Result<Vec<String>> {
+    Ok(pactl(&["list", "short", "sources"])
+        .await?
+        .lines()
+        .filter_map(|line| line.split('\t').nth(1))
+        .filter(|name| !name.ends_with(".monitor"))
+        .map(str::to_owned)
+        .collect())
+}
 pub async fn service_state() -> Result<String> {
     command(
         "systemctl",

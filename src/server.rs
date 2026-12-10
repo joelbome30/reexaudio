@@ -171,7 +171,7 @@ async fn endpoint(
                 socket,
                 &endpoint,
                 profile,
-                &cfg.reverse_sink,
+                &cfg,
                 server.cancel.clone(),
                 if matches!(endpoint.as_str(), "listen" | "microphone") {
                     &server.capture_program
@@ -181,15 +181,8 @@ async fn endpoint(
             )
             .await;
             #[cfg(windows)]
-            let result = stream_windows(
-                socket,
-                &endpoint,
-                profile,
-                &cfg.reverse_sink,
-                cfg.volume,
-                server.cancel.clone(),
-            )
-            .await;
+            let result =
+                stream_windows(socket, &endpoint, profile, &cfg, server.cancel.clone()).await;
             if let Err(e) = result {
                 eprintln!("Sesión {endpoint}: {e:#}");
             }
@@ -202,7 +195,7 @@ async fn stream(
     mut socket: WebSocket,
     direction: &str,
     profile: Profile,
-    sink: &str,
+    cfg: &crate::config::Config,
     cancel: CancellationToken,
     program: &std::path::Path,
 ) -> Result<()> {
@@ -216,12 +209,13 @@ async fn stream(
     let mut cmd = Command::new(program);
     cmd.args(["--format=s16le", "--rate=48000", "--raw"]);
     if listening {
+        let source = match direction {
+            "microphone" if cfg.microphone.is_empty() => "@DEFAULT_SOURCE@",
+            "microphone" => &cfg.microphone,
+            _ => "redmi_phone.monitor",
+        };
         cmd.args([
-            if direction == "microphone" {
-                "--device=@DEFAULT_SOURCE@"
-            } else {
-                "--device=redmi_phone.monitor"
-            },
+            &format!("--device={source}"),
             &format!("--channels={channels}"),
             &format!("--latency-msec={capture}"),
         ])
@@ -230,7 +224,7 @@ async fn stream(
     } else {
         cmd.args([
             "--playback",
-            &format!("--device={sink}"),
+            &format!("--device={}", cfg.reverse_sink),
             &format!("--channels={channels}"),
             &format!("--latency-msec={playback}"),
         ])
@@ -351,16 +345,15 @@ async fn stream_windows(
     mut socket: WebSocket,
     direction: &str,
     profile: Profile,
-    sink: &str,
-    volume: u16,
+    cfg: &crate::config::Config,
     cancel: CancellationToken,
 ) -> Result<()> {
     let listening = matches!(direction, "listen" | "microphone");
     let mut capture = if listening {
         Some(if direction == "microphone" {
-            crate::audio_windows::Capture::start_microphone(volume)?
+            crate::audio_windows::Capture::start_microphone(&cfg.microphone, cfg.volume)?
         } else {
-            crate::audio_windows::Capture::start(volume)?
+            crate::audio_windows::Capture::start(cfg.volume)?
         })
     } else {
         None
@@ -369,9 +362,9 @@ async fn stream_windows(
         None
     } else {
         Some(if direction == "send-stereo" {
-            crate::audio_windows::Playback::start_stereo(sink)?
+            crate::audio_windows::Playback::start_stereo(&cfg.reverse_sink)?
         } else {
-            crate::audio_windows::Playback::start(sink)?
+            crate::audio_windows::Playback::start(&cfg.reverse_sink)?
         })
     };
     let (_, _, base_chunk_size) = profile.audio();

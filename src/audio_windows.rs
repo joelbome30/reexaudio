@@ -30,6 +30,13 @@ pub fn outputs() -> Result<Vec<String>> {
     Ok(names)
 }
 
+pub fn microphones() -> Result<Vec<String>> {
+    Ok(cpal::default_host()
+        .input_devices()?
+        .map(|device| device.to_string())
+        .collect())
+}
+
 pub fn default_output() -> Option<String> {
     cpal::default_host()
         .default_output_device()
@@ -97,10 +104,16 @@ impl Capture {
         Self::start_device(device, volume, 2)
     }
 
-    pub fn start_microphone(volume: u16) -> Result<Self> {
-        let device = cpal::default_host()
-            .default_input_device()
-            .context("Windows no tiene un micrófono predeterminado")?;
+    pub fn start_microphone(name: &str, volume: u16) -> Result<Self> {
+        let host = cpal::default_host();
+        let device = if name.is_empty() {
+            host.default_input_device()
+                .context("Windows no tiene un micrófono predeterminado")?
+        } else {
+            host.input_devices()?
+                .find(|device| device.to_string() == name)
+                .with_context(|| format!("Micrófono no disponible: {name}"))?
+        };
         Self::start_device(device, volume, 1)
     }
 

@@ -148,8 +148,28 @@ fn settings(ui: &AppWindow, original: &Config) -> Config {
         .row_data(ui.get_output_index() as usize)
         .map(|item| item.text.to_string())
         .unwrap_or_default();
+    cfg.microphone = if ui.get_microphone_index() > 0 {
+        ui.get_microphones()
+            .row_data(ui.get_microphone_index() as usize)
+            .map(|item| item.text.to_string())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     cfg
 }
+
+fn show_microphones(ui: &AppWindow, names: Vec<String>, selected: &str) {
+    let index = names
+        .iter()
+        .position(|name| name == selected)
+        .map_or(0, |index| index as i32 + 1);
+    let mut labels = vec!["Predeterminado del sistema".into()];
+    labels.extend(names);
+    ui.set_microphones(items(labels));
+    ui.set_microphone_index(index);
+}
+
 fn send(ui: &AppWindow, sender: &mpsc::Sender<Action>, action: Action) {
     match sender.try_send(action) {
         Ok(()) => {
@@ -384,6 +404,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Action::Quit => unreachable!(),
                 Action::Refresh => refresh(&ui).await?,
                 Action::Devices => {
+                    let microphones = system::microphones().await?;
                     let outputs: Vec<String> = system::sinks()
                         .await?
                         .into_iter()
@@ -401,6 +422,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     ui.upgrade_in_event_loop(move |ui| {
                         ui.set_outputs(items(outputs));
                         ui.set_output_index(selected);
+                        show_microphones(&ui, microphones, &cfg.microphone);
                     })?;
                     refresh(&ui).await?;
                 }
@@ -564,6 +586,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Action::Quit => unreachable!(),
                 Action::Refresh => {}
                 Action::Devices => {
+                    let microphones = audio_windows::microphones()?;
                     let outputs = audio_windows::outputs()?;
                     let mut cfg = state.config()?;
                     let index = outputs
@@ -580,6 +603,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                     ui.upgrade_in_event_loop(move |ui| {
                         ui.set_outputs(items(outputs));
                         ui.set_output_index(selected);
+                        show_microphones(&ui, microphones, &cfg.microphone);
                     })?;
                 }
                 Action::Pairing => pairing(&state, &ui).await?,

@@ -101,14 +101,14 @@ async fn run_with_status(
         // Avoid capturing the desktop mix in full duplex. Use headphones to prevent acoustic echo.
         tokio::try_join!(
             receive(base, Source::Microphone, profile, &cfg.reverse_sink, ready),
-            send(base, Source::Microphone, profile, ready),
+            send(base, Source::Microphone, profile, &cfg.microphone, ready),
         )?;
     } else {
         match mode {
             Mode::Receive(source) => {
                 receive(base, source, profile, &cfg.reverse_sink, ready).await?
             }
-            Mode::Send(source) => send(base, source, profile, ready).await?,
+            Mode::Send(source) => send(base, source, profile, &cfg.microphone, ready).await?,
             Mode::Duplex => unreachable!(),
         }
     }
@@ -227,6 +227,7 @@ async fn send(
     base: &str,
     source: Source,
     profile: Profile,
+    microphone: &str,
     ready: Option<&AtomicU8>,
 ) -> Result<()> {
     let route = endpoint(Mode::Send(source));
@@ -235,7 +236,7 @@ async fn send(
         .await
         .context("El otro PC no respondió a tiempo")?
         .context("No se pudo conectar al otro PC")?;
-    let mut capture = LocalCapture::open(source, profile).await?;
+    let mut capture = LocalCapture::open(source, profile, microphone).await?;
     if let Some(ready) = ready {
         ready.fetch_add(1, Ordering::AcqRel);
     }
@@ -269,11 +270,12 @@ struct LocalCapture {
 
 #[cfg(target_os = "linux")]
 impl LocalCapture {
-    async fn open(source: Source, profile: Profile) -> Result<Self> {
+    async fn open(source: Source, profile: Profile, microphone: &str) -> Result<Self> {
         let (capture, _, size) = profile.audio();
         let (device, channels, chunk) = match source {
             Source::Desktop => ("redmi_phone.monitor", 2, size),
-            Source::Microphone => ("@DEFAULT_SOURCE@", 1, size / 2),
+            Source::Microphone if microphone.is_empty() => ("@DEFAULT_SOURCE@", 1, size / 2),
+            Source::Microphone => (microphone, 1, size / 2),
         };
         let mut child = Command::new("parec")
             .args(["--raw", "--format=s16le", "--rate=48000"])
@@ -307,10 +309,10 @@ struct LocalCapture(crate::audio_windows::Capture);
 
 #[cfg(windows)]
 impl LocalCapture {
-    async fn open(source: Source, _profile: Profile) -> Result<Self> {
+    async fn open(source: Source, _profile: Profile, microphone: &str) -> Result<Self> {
         Ok(Self(match source {
             Source::Desktop => crate::audio_windows::Capture::start(100)?,
-            Source::Microphone => crate::audio_windows::Capture::start_microphone(100)?,
+            Source::Microphone => crate::audio_windows::Capture::start_microphone(microphone, 100)?,
         }))
     }
 

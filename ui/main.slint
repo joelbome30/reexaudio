@@ -37,6 +37,8 @@ export component AppWindow inherits MaterialWindow {
     in-out property <bool> pc-audio: true;
     in-out property <float> volume: 100;
     in-out property <int> output-index: -1;
+    in property <[MenuItem]> microphones;
+    in-out property <int> microphone-index: 0;
     in property <[MenuItem]> outputs;
     in property <bool> busy: true;
     in property <bool> active;
@@ -208,7 +210,14 @@ export component AppWindow inherits MaterialWindow {
                                 enabled: !root.busy;
                                 selected(_) => { root.settings-changed(); }
                             }
-                            TextButton { text: "Actualizar salidas de audio"; enabled: !root.busy; clicked => { root.refresh-devices(); } }
+                            DropDownMenu {
+                                label: "Micrófono compartido con otros PC";
+                                items: root.microphones;
+                                current-index <=> root.microphone-index;
+                                enabled: !root.busy;
+                                selected(_) => { root.settings-changed(); }
+                            }
+                            TextButton { text: "Actualizar dispositivos de audio"; enabled: !root.busy; clicked => { root.refresh-devices(); } }
                             Hint { text: "Si cambias la salida, vuelve a iniciar el envío desde Android."; }
                         }
                     }

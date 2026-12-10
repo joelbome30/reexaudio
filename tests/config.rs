@@ -21,8 +21,17 @@ fn saves_new_and_existing_config() {
     assert_eq!(state.config().unwrap().volume, 80);
 
     config.volume = 120;
+    config.microphone = "USB microphone".into();
     state.save(&config).unwrap();
-    assert_eq!(state.config().unwrap().volume, 120);
+    let saved = state.config().unwrap();
+    assert_eq!(saved.volume, 120);
+    assert_eq!(saved.microphone, "USB microphone");
+}
+
+#[test]
+fn older_config_keeps_using_default_microphone() {
+    let cfg: Config = serde_json::from_str(r#"{"volume":80}"#).unwrap();
+    assert!(cfg.microphone.is_empty());
 }
 
 #[test]

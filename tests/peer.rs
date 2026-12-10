@@ -21,15 +21,23 @@ async fn fixture() -> (TempDir, Server, String, tokio::task::JoinHandle<()>) {
     let server_state = State::at(dir.path().join("server-state")).unwrap();
     let mut server_cfg = server_state.config().unwrap();
     server_cfg.reverse_sink = "physical-server".into();
+    server_cfg.microphone = "server-mic".into();
     server_state.save(&server_cfg).unwrap();
     let client_state = State::at(dir.path().join("client-state")).unwrap();
     let mut client_cfg = client_state.config().unwrap();
     client_cfg.reverse_sink = "physical-client".into();
+    client_cfg.microphone = "client-mic".into();
     client_state.save(&client_cfg).unwrap();
     let capture = script(
         dir.path(),
         "parec",
-        "import os, time\nwhile True:\n    os.write(1, b'\\x01\\x02\\x03\\x04' * 1920)\n    time.sleep(0.01)",
+        r#"import os, sys, time
+if '--channels=1' in sys.argv:
+    mic = 'client-mic' if os.environ.get('REEXAUDIO_STATE_DIR', '').endswith('/client-state') else 'server-mic'
+    assert '--device=' + mic in sys.argv, sys.argv
+while True:
+    os.write(1, b'\x01\x02\x03\x04' * 1920)
+    time.sleep(0.01)"#,
     );
     let playback = script(
         dir.path(),

@@ -50,14 +50,14 @@ Primera entrega en la rama `phase2-4.0.0-dev`: rutas nuevas para micrófono mono
 
 Entrega de prueba posterior: el cliente CLI y la GUI aceptan directamente el enlace HTTP del QR; el estado PC a PC distingue conexión abierta de reintentos y el QR de red local intenta la ruta multicast local antes de la ruta predeterminada. `tests/peer.rs` ejercita los binarios reales con PCM controlado en los modos enviar, recibir y dúplex, y comprueba rechazo de token. [CI del commit `033f38e`](https://github.com/joelbome30/reexaudio/actions/runs/48454379152): Linux, Windows y Android terminaron con éxito; el ZIP Linux de CI contiene binarios, instalador, licencias y guía de prueba. Los procesos PCM de esa prueba no prueban altavoces ni micrófonos físicos. El procedimiento manual está en [docs/TEST_PC_TO_PC.md](docs/TEST_PC_TO_PC.md).
 
-Quedan pendientes el rediseño completo de UI, descubrimiento, selección de entrada, dispositivos virtuales del sistema, prevención de todos los bucles de audio, validación de Wi-Fi Direct Windows, DSP, cifrado y la matriz real de hardware. El modo dúplex actual intercambia micrófonos para evitar el bucle digital directo; no reemplaza la cancelación de eco acústico. La salida de audio remoto se reproduce dentro de ReExAudio y todavía no aparece como dispositivo virtual utilizable por otras aplicaciones. Esta entrega no constituye la aceptación de fase 2.
+Quedan pendientes el rediseño completo de UI, descubrimiento, dispositivos virtuales del sistema, prevención de todos los bucles de audio, validación de Wi-Fi Direct Windows, DSP, cifrado y la matriz real de hardware. El modo dúplex actual intercambia micrófonos para evitar el bucle digital directo; no reemplaza la cancelación de eco acústico. La salida de audio remoto se reproduce dentro de ReExAudio y todavía no aparece como dispositivo virtual utilizable por otras aplicaciones. Esta entrega no constituye la aceptación de fase 2.
 
 ### Pendientes para cerrar fase 2 antes de iniciar «devil mode» de fase 3
 
 | Estado | Requisito | Criterio todavía sin cumplir |
 | --- | --- | --- |
 | BLOCKED | Wi-Fi Direct Windows | Validar el flujo WinRT con Windows y Android reales. La primera implementación cubre el enlace iniciado por Windows hacia Android. |
-| FAIL | Dispositivos remotos PC a PC | El audio remoto no se expone aún como entrada/salida virtual para otras aplicaciones ni permite seleccionar el micrófono de entrada por nombre. |
+| FAIL | Dispositivos remotos PC a PC | El audio remoto no se expone aún como entrada/salida virtual para otras aplicaciones. El selector de micrófono de la app se aplica a sesiones nuevas de escritorio. |
 | FAIL | Motor de audio y DSP | Faltan Opus opcional, jitter adaptativo, compensación de reloj, ecualizador de diez bandas, limitador, reducción de ruido y cancelación de eco verificable. |
 | FAIL | Seguridad | El token limita el acceso, pero el audio local aún viaja por WebSocket sin cifrado y no existe gestión/revocación de dispositivos de confianza. |
 | FAIL | Conectividad y sesiones | Falta descubrimiento PC a PC, selección automática de transporte, favoritos, detección de ciclos y gestión de múltiples flujos independientes en la GUI. |

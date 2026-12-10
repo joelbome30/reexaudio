@@ -11,6 +11,8 @@ Esta guía usa la rama `phase2-4.0.0-dev`, no la release estable 0.3.9. Descarga
 
 El estado de la interfaz cambia a **PC remoto conectado · audio activo** cuando el transporte y los dispositivos locales están abiertos. **Conectando** indica que aún se está estableciendo el enlace o que se está reintentando. Un cierre por token incorrecto o dispositivo ausente debe mostrar un error, no quedarse como conexión activa.
 
+Para los modos con micrófono, elige **Micrófono compartido con otros PC** en Ajustes del equipo que captura. Puedes usar el dispositivo predeterminado del sistema. Vuelve a abrir la sesión tras cambiarlo.
+
 ## Matriz mínima
 
 Ejecuta cada fila con Windows↔Windows, Windows↔Linux y Linux↔Linux. Cambia A y B para comprobar ambos sentidos. Usa una fuente de audio conocida y baja el volumen antes de activar el micrófono.
@@ -27,4 +29,4 @@ Para todas las filas: corta la red y restablécela, detén y reinicia el servido
 
 ## Límites actuales
 
-El audio remoto se reproduce dentro de ReExAudio y todavía no aparece como micrófono/altavoz virtual del sistema. Wi-Fi Direct nativo de Windows, descubrimiento PC a PC, cifrado y prevención completa de eco acústico siguen pendientes. La prueba de integración automática de `tests/peer.rs` usa procesos de PCM controlados; valida el protocolo y los ejecutables, no el hardware.
+El audio remoto se reproduce dentro de ReExAudio y todavía no aparece como micrófono/altavoz virtual del sistema. El Wi-Fi Direct nativo de Windows se implementó para Android y está pendiente de validación en equipos reales. El descubrimiento PC a PC, el cifrado y la prevención completa de eco acústico siguen pendientes. La prueba de integración automática de `tests/peer.rs` usa procesos de PCM controlados; valida el protocolo y los ejecutables, no el hardware.

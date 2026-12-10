@@ -48,6 +48,7 @@ impl Profile {
 #[serde(default)]
 pub struct Config {
     pub reverse_sink: String,
+    pub microphone: String,
     pub pc_audio: bool,
     pub volume: u16,
     pub connection: String,
@@ -61,6 +62,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             reverse_sink: String::new(),
+            microphone: String::new(),
             pc_audio: true,
             volume: 100,
             connection: if cfg!(windows) { "local" } else { "direct" }.into(),
