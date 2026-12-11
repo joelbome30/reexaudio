@@ -225,7 +225,7 @@ pub fn run() -> Result<()> {
     ui.set_dark(cfg.dark);
     ui.set_accent(cfg.accent as i32);
     ui.set_direct(cfg.connection == "direct");
-    ui.set_audio_in_background(cfg!(target_os = "linux"));
+    ui.set_windows_desktop(cfg!(windows));
     ui.set_pc_audio(cfg.pc_audio);
     ui.set_volume(cfg.volume as f32);
     ui.set_profile(match cfg.profile {
@@ -466,7 +466,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                             if count == 0 {
                                 "No se encontró el celular. Reintenta P2P en Android y busca de nuevo."
                             } else {
-                                "Elige tu celular en la lista y pulsa Conectar P2P."
+                                "Elige tu teléfono y pulsa Conectar celular."
                             }
                             .into(),
                         );
@@ -573,6 +573,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             .await;
         }
         let polling = matches!(action, Action::Refresh);
+        let pairing_action = matches!(action, Action::SearchP2p | Action::ConnectP2p(_));
         if running.as_ref().is_some_and(|handle| handle.is_finished())
             && let Some(handle) = running.take()
             && let Err(error) = handle.stop().await
@@ -649,7 +650,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                             if labels.is_empty() {
                                 "No se encontró el celular. Reintenta en Android y busca de nuevo."
                             } else {
-                                "Elige tu celular y pulsa Conectar P2P."
+                                "Elige tu teléfono y pulsa Conectar celular."
                             }
                             .into(),
                         );
@@ -663,10 +664,10 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                         .context("Busca el celular antes de conectar")?;
                     wifi_link = None;
                     return_auto_status(&ui, "Acepta la solicitud de conexión si aparece.").await?;
-                    let link = p2p_windows::connect(phone, &state.token).await?;
                     if running.is_none() {
                         running = Some(server::start_windows(state.clone()).await?);
                     }
+                    let link = p2p_windows::connect(phone, &state.token).await?;
                     wifi_link = Some(link);
                     return_auto_status(&ui, "Celular conectado. Inicia el audio desde Android.")
                         .await?;
@@ -714,6 +715,9 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             if !polling || error.is_some() {
                 ui.set_busy(false);
                 ui.set_has_error(error.is_some());
+                if pairing_action && let Some(message) = &error {
+                    ui.set_pairing_note(message.as_str().into());
+                }
                 ui.set_feedback(
                     error
                         .unwrap_or_else(|| {
@@ -792,7 +796,7 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
                     state.token,
                     cfg.profile.name()
                 ),
-                "Escanea el QR en Android. Después pulsa Buscar celular en Windows.".to_string(),
+                "Escanea el QR desde ReExAudio en Android y espera a que el teléfono te pida buscarlo desde Windows.".to_string(),
             )
         } else {
             let address = local_network_address()?;

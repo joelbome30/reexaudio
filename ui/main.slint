@@ -1,6 +1,6 @@
 import { Palette, AboutSlint } from "std-widgets.slint";
 import { MaterialWindow, MaterialPalette, FilledButton, TextButton,
-    Switch, Slider, DropDownMenu, MenuItem, ScrollView } from "@material";
+    Switch, Slider, DropDownMenu, MenuItem, ScrollView, TextField } from "@material";
 export { MaterialPalette, MenuItem }
 
 component Label inherits Text {
@@ -17,7 +17,6 @@ component NavButton inherits Rectangle {
     in property <string> label;
     in property <string> glyph;
     in property <bool> selected;
-    in property <bool> compact;
     in property <bool> dark;
     callback clicked();
     height: 40px;
@@ -26,8 +25,8 @@ component NavButton inherits Rectangle {
     HorizontalLayout {
         padding-left: 12px;
         spacing: 10px;
-        Text { text: root.glyph; color: root.selected ? #a9c7fa : MaterialPalette.on_surface_variant; font-size: 18px; vertical-alignment: center; width: 22px; }
-        Text { text: root.label; color: root.selected ? MaterialPalette.on_surface : MaterialPalette.on_surface_variant; font-size: 14px; vertical-alignment: center; visible: !root.compact; }
+        Text { text: root.glyph; color: root.selected && root.dark ? #a9c7fa : MaterialPalette.on_surface_variant; font-family: "Segoe UI Symbol"; font-size: 18px; vertical-alignment: center; width: 22px; }
+        Text { text: root.label; color: root.selected ? MaterialPalette.on_surface : MaterialPalette.on_surface_variant; font-size: 14px; vertical-alignment: center; }
     }
     TouchArea { width: 100%; height: 100%; clicked => { root.clicked(); } }
 }
@@ -63,7 +62,7 @@ export component AppWindow inherits MaterialWindow {
     in-out property <int> accent;
     in-out property <bool> direct: true;
     in property <bool> supports-direct: true;
-    in property <bool> audio-in-background: true;
+    in property <bool> windows-desktop;
     in-out property <int> profile: 1;
     in-out property <bool> pc-audio: true;
     in-out property <float> volume: 100;
@@ -102,6 +101,7 @@ export component AppWindow inherits MaterialWindow {
     callback peer-toggle();
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed page => { pages.content-y = 0px; }
     changed show-tutorial => { if (root.show-tutorial) { tutorial.show(); } }
 
     about := PopupWindow {
@@ -152,7 +152,7 @@ export component AppWindow inherits MaterialWindow {
     HorizontalLayout {
         spacing: 0px;
         Rectangle {
-            width: 205px;
+            width: 174px;
             background: root.dark ? #191e27 : #e7edf6;
             VerticalLayout {
                 padding: 13px;
@@ -160,7 +160,13 @@ export component AppWindow inherits MaterialWindow {
                 HorizontalLayout {
                     height: 44px;
                     spacing: 8px;
-                    Image { source: @image-url("../packaging/reexaudio.png"); width: 34px; height: 34px; image-fit: contain; }
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #f4f7fc;
+                        Image { source: @image-url("../packaging/reexaudio.png"); width: 30px; height: 30px; image-fit: contain; }
+                    }
                     Label { text: "ReExAudio"; font-size: 17px; font-weight: 700; }
                 }
                 Rectangle { height: 10px; background: transparent; }
@@ -186,10 +192,14 @@ export component AppWindow inherits MaterialWindow {
                 Rectangle { horizontal-stretch: 1; background: transparent; }
                 Hint { text: root.active ? "● Servidor listo" : "● Audio detenido"; color: root.active ? #70d9a8 : MaterialPalette.on_surface_variant; }
             }
-            ScrollView {
+            pages := ScrollView {
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
-                VerticalLayout {
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: pages.content-width;
+                    height: pages.content-height;
+                    alignment: start;
                     spacing: 12px;
                     if root.page == 0 : VerticalLayout {
                         spacing: 12px;
@@ -200,7 +210,7 @@ export component AppWindow inherits MaterialWindow {
                                 padding: 16px;
                                 spacing: 9px;
                                 HorizontalLayout {
-                                    Label { text: "▣  Este PC"; font-size: 17px; font-weight: 600; }
+                                    Label { text: "Este PC"; font-size: 17px; font-weight: 600; }
                                     Rectangle { horizontal-stretch: 1; background: transparent; }
                                     Hint { text: root.pc-audio ? "Sonido del PC disponible" : "Recepción disponible"; }
                                 }
@@ -208,17 +218,20 @@ export component AppWindow inherits MaterialWindow {
                                     height: 53px;
                                     background: transparent;
                                     HorizontalLayout {
-                                        spacing: 3px;
-                                        for bar[i] in [14, 28, 42, 24, 33, 18, 37, 48, 25, 17, 39, 31, 46, 20, 35, 49, 29, 41, 22, 34, 44, 19, 36, 27, 43, 24, 38, 47, 20, 35, 25, 45] :
-                                        Rectangle {
-                                            width: 5px;
-                                            height: bar * 1px;
-                                            background: i > 25 ? #70d9a8 : #8eb2ef;
-                                            border-radius: 3px;
+                                        for bar[i] in [14, 28, 42, 24, 33, 18, 37, 48, 25, 17, 39, 31, 46, 20, 35, 49, 29, 41, 22, 34, 44, 19, 36, 27, 43, 24, 38, 47, 20, 35, 25, 45] : Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: transparent;
+                                            Rectangle {
+                                                width: min(6px, parent.width * 0.65);
+                                                height: bar * 1px;
+                                                background: !root.active ? MaterialPalette.outline : i > 25 ? #70d9a8 : #8eb2ef;
+                                                border-radius: 3px;
+                                            }
                                         }
                                     }
                                 }
                                 HorizontalLayout {
+                                    spacing: 12px;
                                     Hint { text: "Volumen enviado"; }
                                     Slider {
                                         value <=> root.volume;
@@ -248,7 +261,7 @@ export component AppWindow inherits MaterialWindow {
                             HorizontalLayout {
                                 padding: 14px;
                                 spacing: 8px;
-                                Label { text: "▣  Dispositivo Android"; font-weight: 600; }
+                                Label { text: "Dispositivo Android"; font-weight: 600; }
                                 Rectangle { horizontal-stretch: 1; background: transparent; }
                                 TextButton { text: "Conectar"; clicked => { root.page = 1; } }
                             }
@@ -262,7 +275,6 @@ export component AppWindow inherits MaterialWindow {
                                 padding: 16px;
                                 spacing: 10px;
                                 Label { text: "Conectar celular"; font-size: 18px; font-weight: 600; }
-                                Hint { text: root.direct ? "En Android, activa Wi-Fi Direct y enlaza el PC. Después escanea el QR." : "Conecta el PC y el celular a la misma red y escanea el QR desde Android."; }
                                 DropDownMenu {
                                     height: 52px;
                                     items: root.supports-direct ? [{ text: "Wi-Fi local", enabled: true }, { text: "Wi-Fi Direct", enabled: true }] : [{ text: "Wi-Fi local", enabled: true }];
@@ -270,22 +282,33 @@ export component AppWindow inherits MaterialWindow {
                                     enabled: !root.busy;
                                     selected(index) => { root.direct = index == 1; root.settings-changed(); }
                                 }
-                                Image { source: root.qr; width: 176px; height: 176px; image-fit: contain; visible: root.qr-ready && root.active; }
-                                Hint { text: root.active ? root.pairing-note : "Preparando el servidor y el código QR..."; }
                                 HorizontalLayout {
-                                    TextButton { text: "Actualizar QR"; enabled: !root.busy; clicked => { root.refresh-pairing(); } }
-                                    TextButton { text: "Copiar enlace"; enabled: root.qr-ready; clicked => { clipboard.select-all(); clipboard.copy(); root.copy-link(); } }
+                                    spacing: 16px;
+                                    if root.qr-ready && root.active : Image {
+                                        source: root.qr;
+                                        width: 176px;
+                                        height: 176px;
+                                        image-fit: contain;
+                                        image-rendering: pixelated;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 8px;
+                                        Hint { text: root.active ? root.pairing-note : "Inicia el audio para mostrar el QR."; }
+                                        TextButton { text: "Actualizar QR"; enabled: !root.busy; clicked => { root.refresh-pairing(); } }
+                                        TextButton { text: "Copiar enlace"; enabled: root.qr-ready; clicked => { clipboard.select-all(); clipboard.copy(); root.copy-link(); } }
+                                    }
                                 }
                                 if root.direct && root.supports-direct : VerticalLayout {
                                     spacing: 8px;
                                     TextButton { text: "Buscar celular"; enabled: !root.busy; clicked => { root.search-p2p(); } }
-                                    DropDownMenu {
+                                    if root.p2p-peers.length > 0 : DropDownMenu {
                                         height: 52px;
                                         items: root.p2p-peers;
                                         current-index: root.p2p-peer-index;
                                         selected(index) => { root.p2p-peer-index = index; }
                                     }
-                                    TextButton { text: "Conectar P2P"; enabled: !root.busy && root.p2p-peers.length > 0; clicked => { root.connect-p2p(); } }
+                                    if root.p2p-peers.length > 0 : FilledButton { text: "Conectar celular"; enabled: !root.busy; clicked => { root.connect-p2p(); } }
                                 }
                             }
                         }
@@ -295,8 +318,7 @@ export component AppWindow inherits MaterialWindow {
                                 padding: 16px;
                                 spacing: 9px;
                                 Label { text: "Conectar otro PC"; font-size: 18px; font-weight: 600; }
-                                Hint { text: "Pega el enlace de emparejamiento del otro PC."; }
-                                TextInput { text <=> root.peer-link; enabled: !root.peer-active; }
+                                TextField { label: "Enlace de emparejamiento del otro PC"; text <=> root.peer-link; enabled: !root.peer-active; }
                                 DropDownMenu {
                                     height: 52px;
                                     items: [{ text: "Recibir audio del PC", enabled: true }, { text: "Recibir micrófono", enabled: true }, { text: "Enviar audio", enabled: true }, { text: "Enviar micrófono", enabled: true }, { text: "Ambos sentidos", enabled: true }];
@@ -318,10 +340,9 @@ export component AppWindow inherits MaterialWindow {
                                 HorizontalLayout {
                                     Label { text: "Enviar sonido del PC"; }
                                     Rectangle { horizontal-stretch: 1; background: transparent; }
-                                    Switch { checked <=> root.pc-audio; enabled: !root.busy && !root.active; checked-state-changed(_) => { root.settings-changed(); } }
+                                    Switch { width: 52px; height: 32px; checked <=> root.pc-audio; enabled: !root.busy && (root.windows-desktop || !root.active); checked-state-changed(_) => { root.settings-changed(); } }
                                 }
-                                Hint { text: "El audio del PC se captura desde la salida predeterminada de Windows."; }
-                                Hint { text: root.supports-direct ? "En Windows 11 24H2 o posterior se silencian los altavoces del PC si el controlador permite seguir capturando audio." : "Si envías audio, comprueba la salida del PC antes de conectarte."; }
+                                if root.windows-desktop : Hint { text: "En Windows 11 24H2 o posterior, los altavoces se silencian si el controlador lo permite."; }
                                 Label { text: "Salida para audio recibido"; }
                                 DropDownMenu { height: 52px; items: root.outputs; current-index <=> root.output-index; selected(_) => { root.settings-changed(); } }
                                 Label { text: "Micrófono compartido"; }
@@ -349,7 +370,6 @@ export component AppWindow inherits MaterialWindow {
                                 Label { text: "Estado"; font-size: 18px; font-weight: 600; }
                                 Hint { text: root.feedback; color: root.has-error ? #f2a29a : MaterialPalette.on_surface_variant; }
                                 Hint { text: "El QR está listo: " + (root.qr-ready ? "sí" : "no"); }
-                                Hint { text: "Servidor activo: " + (root.active ? "sí" : "no"); }
                             }
                         }
                     }
@@ -360,17 +380,31 @@ export component AppWindow inherits MaterialWindow {
                             VerticalLayout {
                                 padding: 16px;
                                 spacing: 12px;
-                                Label { text: "Apariencia y ayuda"; font-size: 18px; font-weight: 600; }
-                                TextButton { text: root.dark ? "Usar tema claro" : "Usar tema oscuro"; clicked => { root.dark = !root.dark; root.appearance-changed(); } }
+                                Label { text: "Apariencia"; font-size: 18px; font-weight: 600; }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Label { text: "Tema oscuro"; horizontal-stretch: 1; }
+                                    Switch { width: 52px; height: 32px; checked <=> root.dark; checked-state-changed(_) => { root.appearance-changed(); } }
+                                }
                                 HorizontalLayout {
                                     Hint { text: "Color"; }
                                     TextButton { text: "Azul"; enabled: !root.busy; clicked => { root.accent = 0; root.appearance-changed(); } }
                                     TextButton { text: "Verde"; enabled: !root.busy; clicked => { root.accent = 1; root.appearance-changed(); } }
                                     TextButton { text: "Lila"; enabled: !root.busy; clicked => { root.accent = 2; root.appearance-changed(); } }
                                 }
-                                TextButton { text: "Mostrar tutorial"; clicked => { tutorial.show(); } }
-                                TextButton { text: "Acerca de ReExAudio"; clicked => { about.show(); } }
-                                Hint { text: "Versión " + root.version; }
+                            }
+                        }
+                        Panel {
+                            dark: root.dark;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 8px;
+                                Label { text: "Ayuda"; font-size: 18px; font-weight: 600; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    TextButton { text: "Mostrar tutorial"; clicked => { tutorial.show(); } }
+                                    TextButton { text: "Acerca de ReExAudio"; clicked => { about.show(); } }
+                                }
                             }
                         }
                     }
@@ -381,7 +415,7 @@ export component AppWindow inherits MaterialWindow {
                 spacing: 8px;
                 Hint { text: root.feedback; color: root.has-error ? #f2a29a : MaterialPalette.on_surface_variant; horizontal-stretch: 1; }
                 FilledButton {
-                    text: root.active ? "Detener transmisión" : "Iniciar audio";
+                    text: root.active ? "Detener audio" : "Iniciar audio";
                     enabled: !root.busy;
                     clicked => { root.toggle(); }
                 }

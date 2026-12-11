@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         logo.setImageResource(com.joel.redmiaudio.R.drawable.reexaudio_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setBackground(style.shape(0xFFFFFFFF, 12));
+        logo.setPadding(dp(5), dp(5), dp(5), dp(5));
         header.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
         LinearLayout heading = style.column();
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1);
@@ -547,10 +548,10 @@ public class MainActivity extends Activity {
                 if (generation != p2pGeneration) return;
                 if (p2pPeer.isEmpty()) {
                     // The PC discovers and initiates the Wi-Fi Direct connection.
-                    setP2pStatus("En el PC, pulsa Buscar celular y Conectar P2P.");
+                    setP2pStatus("En el PC, pulsa Buscar celular, selecciona este teléfono y pulsa Conectar celular.");
                     pollGroup(manager, channel, generation, 0);
                 } else {
-                    setP2pStatus("Buscando el PC del QR. En el PC pulsa Buscar celular y Conectar P2P.");
+                    setP2pStatus("Buscando el PC del QR. En el PC pulsa Buscar celular y luego Conectar celular.");
                     pollPc(manager, channel, generation, 0);
                 }
             }
@@ -592,7 +593,7 @@ public class MainActivity extends Activity {
                 manager.connect(channel, config, new WifiP2pManager.ActionListener() {
                     public void onSuccess() {
                         if (generation != p2pGeneration) return;
-                        setP2pStatus("PC encontrado. Selecciona este celular y pulsa Conectar P2P en el PC.");
+                        setP2pStatus("PC encontrado. Selecciona este teléfono y pulsa Conectar celular en el PC.");
                         pollGroup(manager, channel, generation, 0);
                     }
                     public void onFailure(int reason) {
@@ -616,8 +617,7 @@ public class MainActivity extends Activity {
         manager.requestConnectionInfo(channel, info -> {
             if (generation != p2pGeneration || !pairing.isEmpty()) return;
             if (info.groupFormed) {
-                setP2pStatus(info.isGroupOwner ? "Enlace Wi-Fi Direct formado. Esperando confirmación del PC…"
-                        : "El teléfono no quedó como dueño del grupo. Reintenta la conexión.");
+                setP2pStatus("Enlace Wi-Fi Direct formado. Esperando confirmación del PC…");
             }
             p2pHandler.postDelayed(() -> pollGroup(manager, channel, generation, attempt + 1), 2000);
         });

@@ -5,7 +5,13 @@
   <p><a href="https://github.com/joelbome30/reexaudio/releases"><strong>Descargas · Releases</strong></a> · <a href="https://github.com/joelbome30/reexaudio/releases/latest">Última versión</a></p>
 </div>
 
-## ReExAudio 4.0.1
+## ReExAudio 4.0.2
+
+- Corregida la búsqueda de celulares por Wi-Fi Direct en Windows y mejorados los mensajes de emparejamiento.
+- Reorganizadas las pantallas de escritorio y los controles de audio.
+- Ajustado el logo en Android y su icono de inicio para conservar sus proporciones.
+
+### Versión 4.0.1
 
 - **Añadido:** nueva interfaz de escritorio con navegación por Inicio, Dispositivos, Audio, Diagnóstico y Ajustes.
 - **Corregido:** en Windows el servidor se inicia al abrir la app; el QR se muestra cuando ya está listo.

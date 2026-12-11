@@ -36,7 +36,7 @@ jobs:
           cp "$apk" "$release_apk"
           if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             args=("${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --title "ReExAudio ${RELEASE_TAG#v}")
-            if [ "${RELEASE_TAG}" = v0.3.9 ] || [ "${RELEASE_TAG}" = v4.0.0 ] || [ "${RELEASE_TAG}" = v4.0.1 ]; then
+            if [ -f "docs/RELEASE_${RELEASE_TAG#v}.md" ]; then
               args+=(--notes-file "docs/RELEASE_${RELEASE_TAG#v}.md")
             else
               args+=(--generate-notes)

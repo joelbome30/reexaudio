@@ -19,7 +19,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
 
-    <application android:label="ReExAudio" android:icon="@drawable/reexaudio_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+    <application android:label="ReExAudio" android:icon="@drawable/reexaudio_adaptive_icon" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

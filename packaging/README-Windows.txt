@@ -1,4 +1,4 @@
-ReExAudio 4.0.1 para Windows
+ReExAudio 4.0.2 para Windows
 ============================
 
 1. Extrae todos los archivos del ZIP en una carpeta.
