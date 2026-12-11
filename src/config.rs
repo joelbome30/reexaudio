@@ -54,6 +54,7 @@ pub struct Config {
     pub connection: String,
     pub profile: Profile,
     pub dark: bool,
+    pub theme: Option<u8>,
     pub accent: u8,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
@@ -68,6 +69,7 @@ impl Default for Config {
             connection: if cfg!(windows) { "local" } else { "direct" }.into(),
             profile: Profile::Balanced,
             dark: true,
+            theme: None,
             accent: 0,
             extra: Default::default(),
         }
@@ -137,7 +139,7 @@ impl State {
             Err(e) => return Err(e.into()),
         };
         cfg.volume = cfg.volume.min(150);
-        cfg.accent = cfg.accent.min(2);
+        cfg.accent = cfg.accent.min(3);
         if cfg.connection != "local" {
             cfg.connection = "direct".into();
         }

@@ -29,7 +29,9 @@ enum Action {
     Pairing,
     Save(Config),
     TutorialFinished,
+    #[cfg(target_os = "linux")]
     SearchP2p,
+    #[cfg(target_os = "linux")]
     ConnectP2p(usize),
     Toggle,
     PeerToggle(String, Mode),
@@ -116,6 +118,7 @@ fn apply_theme(ui: &AppWindow) {
     let colors = match ui.get_accent() {
         1 => [0xa8d5a2, 0x12380f, 0x2b5127, 0xc3efbc, 0x416b39, 0xffffff],
         2 => [0xd2bcff, 0x381e72, 0x4f378b, 0xeaddff, 0x6750a4, 0xffffff],
+        3 => [0xffb4a5, 0x571f17, 0x703229, 0xffdad1, 0x92483a, 0xffffff],
         _ => [0xadc6ff, 0x002e69, 0x284777, 0xd8e2ff, 0x445e91, 0xffffff],
     };
     let color =
@@ -128,12 +131,51 @@ fn apply_theme(ui: &AppWindow) {
     schemes.light.onPrimary = color(colors[5]);
     schemes.light.primaryContainer = color(colors[3]);
     schemes.light.onPrimaryContainer = color(colors[1]);
+    let mix = |base: u32, tint: u32, percent: u32| {
+        let channel = |shift: u32| {
+            (((base >> shift) & 255) * (100 - percent) + ((tint >> shift) & 255) * percent) / 100
+        };
+        color((channel(16) << 16) | (channel(8) << 8) | channel(0))
+    };
+    let dark = |base, tint| mix(base, colors[0], tint);
+    let light = |base, tint| mix(base, colors[4], tint);
+    let amoled = ui.get_theme_index() == 2;
+    schemes.dark.background = if amoled { color(0) } else { dark(0x131316, 3) };
+    schemes.dark.surface = schemes.dark.background;
+    schemes.dark.surfaceContainerLow = dark(0x18181b, 4);
+    schemes.dark.surfaceContainer = dark(0x1d1d21, 5);
+    schemes.dark.surfaceContainerHigh = dark(0x27272b, 7);
+    schemes.dark.surfaceContainerHighest = dark(0x313136, 9);
+    if amoled {
+        schemes.dark.surfaceDim = color(0);
+        schemes.dark.surfaceBright = dark(0x202024, 4);
+        schemes.dark.surfaceContainerLowest = color(0);
+        schemes.dark.surfaceContainerLow = dark(0x08080a, 1);
+        schemes.dark.surfaceContainer = dark(0x101012, 2);
+        schemes.dark.surfaceContainerHigh = dark(0x16161a, 3);
+        schemes.dark.surfaceContainerHighest = dark(0x1d1d22, 4);
+    } else {
+        schemes.dark.surfaceDim = dark(0x131316, 3);
+        schemes.dark.surfaceBright = dark(0x37373c, 8);
+        schemes.dark.surfaceContainerLowest = dark(0x0e0e10, 2);
+    }
+    schemes.dark.outlineVariant = dark(0x424248, 9);
+    schemes.dark.surfaceVariant = schemes.dark.surfaceContainerHighest;
+    schemes.light.background = light(0xfcfbfe, 2);
+    schemes.light.surface = schemes.light.background;
+    schemes.light.surfaceContainerLow = light(0xf7f6fa, 3);
+    schemes.light.surfaceContainer = light(0xf1f0f5, 5);
+    schemes.light.surfaceContainerHigh = light(0xebeaf0, 7);
+    schemes.light.surfaceContainerHighest = light(0xe2e1e9, 8);
+    schemes.light.outlineVariant = light(0xc9c8d1, 10);
+    schemes.light.surfaceVariant = schemes.light.surfaceContainerHighest;
     palette.set_schemes(schemes);
 }
 fn settings(ui: &AppWindow, original: &Config) -> Config {
     use slint::Model;
     let mut cfg = original.clone();
-    cfg.dark = ui.get_dark();
+    cfg.theme = Some(ui.get_theme_index() as u8);
+    cfg.dark = ui.get_theme_index() != 0;
     cfg.accent = ui.get_accent() as u8;
     cfg.pc_audio = ui.get_pc_audio();
     cfg.volume = ui.get_volume().round().clamp(0., 150.) as u16;
@@ -218,11 +260,15 @@ pub fn run() -> Result<()> {
     ui.set_version(VERSION.into());
     let tutorial_seen = cfg
         .extra
-        .get("tutorial_seen")
+        .get("welcome_seen")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
     ui.set_show_tutorial(!tutorial_seen);
-    ui.set_dark(cfg.dark);
+    ui.set_theme_index(
+        cfg.theme
+            .filter(|mode| *mode < 4)
+            .map_or(i32::from(cfg.dark), i32::from),
+    );
     ui.set_accent(cfg.accent as i32);
     ui.set_direct(cfg.connection == "direct");
     ui.set_windows_desktop(cfg!(windows));
@@ -281,7 +327,9 @@ pub fn run() -> Result<()> {
         });
     }
     action!(on_refresh_pairing, Action::Pairing);
+    #[cfg(target_os = "linux")]
     action!(on_search_p2p, Action::SearchP2p);
+    #[cfg(target_os = "linux")]
     {
         let weak = ui.as_weak();
         let tx = sender.clone();
@@ -364,8 +412,30 @@ pub fn run() -> Result<()> {
     sender.try_send(Action::Devices)?;
     #[cfg(windows)]
     sender.try_send(Action::Toggle)?;
+    #[cfg(target_os = "linux")]
     sender.try_send(Action::Pairing)?;
+    #[cfg(windows)]
+    let meter_timer = {
+        let timer = slint::Timer::default();
+        let weak = ui.as_weak();
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(100),
+            move || {
+                let (sending, level) = server::desktop_audio_level();
+                if let Some(ui) = weak.upgrade()
+                    && matches!(ui.get_page(), 2 | 3)
+                {
+                    ui.set_sending_audio(sending);
+                    ui.set_audio_level(level);
+                }
+            },
+        );
+        timer
+    };
     let result = ui.run();
+    #[cfg(windows)]
+    drop(meter_timer);
     drop(timer);
     drop(volume_timer);
     // Finish an in-flight operation before dropping its runtime/process handles.
@@ -432,9 +502,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Action::Save(cfg) => {
                     let previous = state.config()?;
                     let mut cfg = cfg;
-                    if let Some(seen) = previous.extra.get("tutorial_seen") {
-                        cfg.extra.insert("tutorial_seen".into(), seen.clone());
-                    }
+                    cfg.extra = previous.extra.clone();
                     let changed =
                         previous.connection != cfg.connection || previous.profile != cfg.profile;
                     state.save(&cfg)?;
@@ -449,7 +517,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 }
                 Action::TutorialFinished => {
                     let mut cfg = state.config()?;
-                    cfg.extra.insert("tutorial_seen".into(), true.into());
+                    cfg.extra.insert("welcome_seen".into(), true.into());
                     state.save(&cfg)?;
                 }
                 Action::SearchP2p => {
@@ -535,7 +603,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                         ui.set_pairing_note("No se completó la conexión P2P. Reintenta desde Android y vuelve a buscar.".into());
                     }
                 } else if !polling {
-                    ui.set_feedback("Listo. Elige escuchar o enviar audio desde Android.".into());
+                    ui.set_feedback(SharedString::default());
                 }
             });
         }
@@ -547,8 +615,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
 #[cfg(windows)]
 async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::Weak<AppWindow>) {
     let winrt = p2p_windows::WinRt::initialize();
-    let mut wifi_peers = Vec::new();
-    let mut wifi_link: Option<p2p_windows::Link> = None;
+    let mut direct_network: Option<p2p_windows::Network> = None;
     let mut running: Option<server::WindowsServerHandle> = None;
     let mut peer_running: Option<PeerHandle> = None;
     let mut peer_status = "Sin conexión PC a PC".to_string();
@@ -564,25 +631,32 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                 Err(error) => format!("Conexión PC terminada: {error:#}"),
             };
         }
-        if wifi_link.as_ref().is_some_and(|link| !link.connected()) {
-            wifi_link = None;
-            let _ = return_auto_status(
-                &ui,
-                "Wi-Fi Direct desconectado. Vuelve a enlazar el celular.",
-            )
-            .await;
-        }
         let polling = matches!(action, Action::Refresh);
-        let pairing_action = matches!(action, Action::SearchP2p | Action::ConnectP2p(_));
+        if direct_network
+            .as_ref()
+            .is_some_and(|network| !network.running())
+        {
+            direct_network = None;
+            let _ = ui.upgrade_in_event_loop(|ui| {
+                ui.set_qr_ready(false);
+                ui.set_pairing_link(SharedString::default());
+                ui.set_pairing_note(
+                    "La red directa se detuvo. Pulsa Actualizar QR para volver a anunciarla."
+                        .into(),
+                );
+            });
+        }
         if running.as_ref().is_some_and(|handle| handle.is_finished())
             && let Some(handle) = running.take()
-            && let Err(error) = handle.stop().await
         {
-            let message = format!("El servidor se detuvo: {error:#}");
-            let _ = ui.upgrade_in_event_loop(move |ui| {
-                ui.set_has_error(true);
-                ui.set_feedback(message.into());
-            });
+            direct_network = None;
+            if let Err(error) = handle.stop().await {
+                let message = format!("El servidor se detuvo: {error:#}");
+                let _ = ui.upgrade_in_event_loop(move |ui| {
+                    ui.set_has_error(true);
+                    ui.set_feedback(message.into());
+                });
+            }
         }
         let result = async {
             match action {
@@ -609,74 +683,37 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
                         show_microphones(&ui, microphones, &cfg.microphone);
                     })?;
                 }
-                Action::Pairing => pairing(&state, &ui).await?,
+                Action::Pairing => {
+                    if running.is_some() {
+                        pairing_windows(&state, &ui, &winrt, &mut direct_network).await?;
+                    }
+                }
                 Action::Save(mut cfg) => {
                     let previous = state.config()?;
-                    if let Some(seen) = previous.extra.get("tutorial_seen") {
-                        cfg.extra.insert("tutorial_seen".into(), seen.clone());
-                    }
+                    cfg.extra = previous.extra.clone();
                     if previous.connection != cfg.connection {
-                        wifi_link = None;
-                        wifi_peers.clear();
-                        ui.upgrade_in_event_loop(|ui| ui.set_p2p_peers(items(Vec::new())))?;
+                        direct_network = None;
                     }
                     let changed =
                         previous.connection != cfg.connection || previous.profile != cfg.profile;
                     state.save(&cfg)?;
                     audio_windows::set_volume(cfg.volume);
-                    if changed {
-                        pairing(&state, &ui).await?;
+                    if changed && running.is_some() {
+                        pairing_windows(&state, &ui, &winrt, &mut direct_network).await?;
                     }
                 }
                 Action::TutorialFinished => {
                     let mut cfg = state.config()?;
-                    cfg.extra.insert("tutorial_seen".into(), true.into());
+                    cfg.extra.insert("welcome_seen".into(), true.into());
                     state.save(&cfg)?;
-                }
-                Action::SearchP2p => {
-                    winrt
-                        .as_ref()
-                        .map_err(|error| anyhow::anyhow!("{error:#}"))?;
-                    wifi_peers.clear();
-                    ui.upgrade_in_event_loop(|ui| ui.set_p2p_peers(items(Vec::new())))?;
-                    return_auto_status(&ui, "Buscando celulares por Wi-Fi Direct…").await?;
-                    wifi_peers = p2p_windows::discover().await?;
-                    let labels = wifi_peers
-                        .iter()
-                        .map(|peer| peer.Name().map(|name| name.to_string()))
-                        .collect::<windows::core::Result<Vec<_>>>()?;
-                    ui.upgrade_in_event_loop(move |ui| {
-                        ui.set_pairing_note(
-                            if labels.is_empty() {
-                                "No se encontró el celular. Reintenta en Android y busca de nuevo."
-                            } else {
-                                "Elige tu teléfono y pulsa Conectar celular."
-                            }
-                            .into(),
-                        );
-                        ui.set_p2p_peers(items(labels));
-                        ui.set_p2p_peer_index(0);
-                    })?;
-                }
-                Action::ConnectP2p(index) => {
-                    let phone = wifi_peers
-                        .get(index)
-                        .context("Busca el celular antes de conectar")?;
-                    wifi_link = None;
-                    return_auto_status(&ui, "Acepta la solicitud de conexión si aparece.").await?;
-                    if running.is_none() {
-                        running = Some(server::start_windows(state.clone()).await?);
-                    }
-                    let link = p2p_windows::connect(phone, &state.token).await?;
-                    wifi_link = Some(link);
-                    return_auto_status(&ui, "Celular conectado. Inicia el audio desde Android.")
-                        .await?;
                 }
                 Action::Toggle => {
                     if let Some(handle) = running.take() {
+                        direct_network = None;
                         handle.stop().await?;
                     } else {
                         running = Some(server::start_windows(state.clone()).await?);
+                        pairing_windows(&state, &ui, &winrt, &mut direct_network).await?;
                     }
                 }
                 Action::PeerToggle(link, mode) => {
@@ -702,6 +739,10 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
         let error = result.err().map(|error| format!("{error:#}"));
         let _ = ui.upgrade_in_event_loop(move |ui| {
             ui.set_active(active);
+            if !active {
+                ui.set_qr_ready(false);
+                ui.set_pairing_link(SharedString::default());
+            }
             ui.set_peer_active(peer_active);
             ui.set_peer_status(status.into());
             ui.set_service_status(
@@ -715,16 +756,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
             if !polling || error.is_some() {
                 ui.set_busy(false);
                 ui.set_has_error(error.is_some());
-                if pairing_action && let Some(message) = &error {
-                    ui.set_pairing_note(message.as_str().into());
-                }
-                ui.set_feedback(
-                    error
-                        .unwrap_or_else(|| {
-                            "Listo. Elige escuchar o enviar audio desde Android.".into()
-                        })
-                        .into(),
-                );
+                ui.set_feedback(error.unwrap_or_default().into());
             }
         });
     }
@@ -736,6 +768,7 @@ async fn worker(state: State, mut receiver: mpsc::Receiver<Action>, ui: slint::W
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn return_auto_status(ui: &slint::Weak<AppWindow>, message: &str) -> Result<()> {
     let message = message.to_string();
     ui.upgrade_in_event_loop(move |ui| ui.set_pairing_note(message.into()))?;
@@ -758,7 +791,43 @@ async fn refresh(ui: &slint::Weak<AppWindow>) -> Result<()> {
     })?;
     Ok(())
 }
-async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
+#[cfg(windows)]
+async fn pairing_windows(
+    state: &State,
+    ui: &slint::Weak<AppWindow>,
+    winrt: &Result<p2p_windows::WinRt>,
+    network: &mut Option<p2p_windows::Network>,
+) -> Result<()> {
+    if state.config()?.connection == "direct" && network.is_none() {
+        ui.upgrade_in_event_loop(|ui| {
+            ui.set_qr_ready(false);
+            ui.set_pairing_link(SharedString::default());
+            ui.set_pairing_note("Preparando la red directa…".into());
+        })?;
+        let started = async {
+            winrt
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+            p2p_windows::Network::start().await
+        }
+        .await;
+        match started {
+            Ok(started) => *network = Some(started),
+            Err(error) => {
+                let message = format!("{error:#}");
+                ui.upgrade_in_event_loop(move |ui| ui.set_pairing_note(message.into()))?;
+                return Err(error);
+            }
+        }
+    }
+    pairing(state, ui, network.as_ref()).await
+}
+
+async fn pairing(
+    state: &State,
+    ui: &slint::Weak<AppWindow>,
+    #[cfg(windows)] network: Option<&p2p_windows::Network>,
+) -> Result<()> {
     ui.upgrade_in_event_loop(|ui| {
         ui.set_qr_ready(false);
         ui.set_pairing_link(SharedString::default());
@@ -785,18 +854,15 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
                     state.token,
                     cfg.profile.name()
                 ),
-                format!("Red local: {address} · Inicia el audio para conectar."),
+                format!("Usa la misma red Wi-Fi que el PC ({address}) y escanea el QR desde Android."),
             )
         };
         #[cfg(windows)]
         let (base, note) = if cfg.connection == "direct" {
+            let network = network.context("La red Wi-Fi Direct no está disponible")?;
             (
-                format!(
-                    "redmiaudio://p2p/{}?profile={}",
-                    state.token,
-                    cfg.profile.name()
-                ),
-                "Escanea el QR desde ReExAudio en Android y espera a que el teléfono te pida buscarlo desde Windows.".to_string(),
+                network.link(&state.token, cfg.profile.name()),
+                "Escanea el QR en Android. Si Android te pide confirmar la conexión a la red, acéptala.".to_string(),
             )
         } else {
             let address = local_network_address()?;
@@ -806,7 +872,7 @@ async fn pairing(state: &State, ui: &slint::Weak<AppWindow>) -> Result<()> {
                     state.token,
                     cfg.profile.name()
                 ),
-                format!("Red local: {address} · Inicia el audio para conectar."),
+                format!("Usa la misma red Wi-Fi que el PC ({address}) y escanea el QR desde Android."),
             )
         };
         let qr = qrcode::QrCode::new(base.as_bytes())?;

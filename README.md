@@ -5,7 +5,14 @@
   <p><a href="https://github.com/joelbome30/reexaudio/releases"><strong>Descargas · Releases</strong></a> · <a href="https://github.com/joelbome30/reexaudio/releases/latest">Última versión</a></p>
 </div>
 
-## ReExAudio 4.0.2
+## ReExAudio 4.0.4
+
+- **Audio** en Android reúne el volumen, la dirección de audio y un medidor de señal real. Puedes pausar la escucha y detener la sesión desde cualquier pestaña.
+- **Audio** en el PC separa el envío, la salida de recepción y el micrófono compartido. **Diagnóstico** muestra el estado de emparejamiento y la actividad disponible.
+- Temas claro, oscuro, AMOLED y del sistema. Android conserva los estilos Burbuja y Bloque.
+- Android protege la conexión a Internet al unirse por Wi-Fi Direct a un PC Windows. Si el teléfono solo admite una red Wi-Fi, recomienda usar Wi-Fi local.
+
+### Versión 4.0.2
 
 - Corregida la búsqueda de celulares por Wi-Fi Direct en Windows y mejorados los mensajes de emparejamiento.
 - Reorganizadas las pantallas de escritorio y los controles de audio.
@@ -30,6 +37,8 @@
 3. Escanea el QR desde Android y elige **Escuchar el PC**, **Enviar audio del celular** o **Enviar micrófono**.
 
 Wi-Fi Direct conecta los equipos sin router cuando ambos dispositivos lo admiten. Para Wi-Fi local, ambos deben estar en la misma red. El escáner QR de Android funciona en vivo y no guarda fotos; también puedes pegar el enlace de emparejamiento.
+
+En Windows, elige **Wi-Fi Direct** y escanea el QR desde ReExAudio en Android. Acepta la solicitud de red si Android la muestra. Si el teléfono solo puede mantener una red Wi-Fi, cambia el PC a **Wi-Fi local** y escanea su nuevo QR para conservar Internet. Si necesitas usar Wi-Fi Direct de todas formas, pulsa **Conectar de todos modos** en Android. El permiso dura un intento y la red directa se libera al detener el audio. En Linux, sigue las instrucciones que aparecen junto al QR.
 
 ## Audio
 

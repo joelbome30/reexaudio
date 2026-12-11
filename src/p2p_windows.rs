@@ -1,23 +1,18 @@
-//! Connect to the phone using Windows Wi-Fi Direct and the existing QR handshake.
-use crate::pairing::confirm_peer_from;
+//! A private Wi-Fi Direct group that Android can join directly from a QR code.
 use anyhow::{Context, Result, bail};
-use std::{future::IntoFuture, net::Ipv4Addr, time::Duration};
-use tokio::time::timeout;
+use std::time::Duration;
 use windows::{
-    Devices::{
-        Enumeration::{DeviceInformation, DeviceInformationKind, DevicePairingResultStatus},
-        WiFiDirect::{
-            WiFiDirectConnectionParameters, WiFiDirectConnectionStatus, WiFiDirectDevice,
-            WiFiDirectDeviceSelectorType,
-        },
+    Devices::WiFiDirect::{
+        WiFiDirectAdvertisementPublisher, WiFiDirectAdvertisementPublisherStatus as Status,
     },
+    Security::Credentials::PasswordCredential,
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    core::HSTRING,
 };
 
 pub struct WinRt;
 
 impl WinRt {
-    // The desktop worker runs on one dedicated OS thread.
     pub fn initialize() -> Result<Self> {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }?;
         Ok(Self)
@@ -30,94 +25,64 @@ impl Drop for WinRt {
     }
 }
 
-pub struct Link(WiFiDirectDevice);
-
-impl Link {
-    pub fn connected(&self) -> bool {
-        self.0.ConnectionStatus().ok() == Some(WiFiDirectConnectionStatus::Connected)
-    }
+pub struct Network {
+    publisher: WiFiDirectAdvertisementPublisher,
+    ssid: String,
+    password: String,
 }
 
-impl Drop for Link {
-    fn drop(&mut self) {
-        let _ = self.0.Close();
-    }
-}
-
-pub async fn discover() -> Result<Vec<DeviceInformation>> {
-    let selector =
-        WiFiDirectDevice::GetDeviceSelector2(WiFiDirectDeviceSelectorType::AssociationEndpoint)?;
-    let operation = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
-        &selector,
-        None,
-        DeviceInformationKind::AssociationEndpoint,
-    )?;
-    let devices = match timeout(Duration::from_secs(20), operation.clone().into_future()).await {
-        Ok(result) => result?,
-        Err(error) => {
-            let _ = operation.Cancel();
-            return Err(error).context("La búsqueda Wi-Fi Direct agotó el tiempo");
-        }
-    };
-    (0..devices.Size()?)
-        .map(|index| devices.GetAt(index).map_err(Into::into))
-        .collect()
-}
-
-pub async fn connect(device: &DeviceInformation, token: &str) -> Result<Link> {
-    let pairing = device.Pairing()?;
-    if !pairing.IsPaired()? {
-        let operation = pairing.PairAsync()?;
-        let status = match timeout(Duration::from_secs(50), operation.clone().into_future()).await {
-            Ok(result) => result?.Status()?,
-            Err(error) => {
-                let _ = operation.Cancel();
-                return Err(error).context("Windows no terminó el emparejamiento");
-            }
+impl Network {
+    pub async fn start() -> Result<Self> {
+        let publisher = WiFiDirectAdvertisementPublisher::new()
+            .context("Windows no pudo iniciar Wi-Fi Direct")?;
+        let advertisement = publisher.Advertisement()?;
+        let legacy = advertisement.LegacySettings()?;
+        let mut random = [0; 20];
+        getrandom::fill(&mut random)?;
+        let id = random.map(|byte| format!("{byte:02x}")).concat();
+        let (password, suffix) = id.split_at(32);
+        let ssid = format!("DIRECT-ReExAudio-{suffix}");
+        let credentials = PasswordCredential::new()?;
+        credentials.SetPassword(&HSTRING::from(password))?;
+        legacy.SetSsid(&HSTRING::from(&ssid))?;
+        legacy.SetPassphrase(&credentials)?;
+        legacy.SetIsEnabled(true)?;
+        advertisement.SetIsAutonomousGroupOwnerEnabled(true)?;
+        let network = Self {
+            publisher,
+            ssid,
+            password: password.into(),
         };
-        if !matches!(
-            status,
-            DevicePairingResultStatus::Paired | DevicePairingResultStatus::AlreadyPaired
-        ) {
-            bail!("Windows no pudo emparejar el celular: {status:?}");
+        network
+            .publisher
+            .Start()
+            .context("No se pudo anunciar la red Wi-Fi Direct")?;
+        for _ in 0..30 {
+            match network.publisher.Status()? {
+                Status::Started => return Ok(network),
+                Status::Aborted => break,
+                _ => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
         }
+        bail!(
+            "Windows no pudo activar la red Wi-Fi Direct. Comprueba que el Wi-Fi esté encendido y desactiva la Zona con cobertura inalámbrica móvil si está activa."
+        )
     }
 
-    let parameters = WiFiDirectConnectionParameters::new()?;
-    parameters.SetGroupOwnerIntent(0)?;
-    let operation = WiFiDirectDevice::FromIdAsync2(&device.Id()?, &parameters)?;
-    let link = Link(
-        match timeout(Duration::from_secs(30), operation.clone().into_future()).await {
-            Ok(result) => result?,
-            Err(error) => {
-                let _ = operation.Cancel();
-                return Err(error).context("Windows no pudo formar el grupo Wi-Fi Direct a tiempo");
-            }
-        },
-    );
-    // Group negotiation can finish before the adapter has an IPv4 address.
-    let (local, remote) = timeout(Duration::from_secs(8), async {
-        loop {
-            let endpoints = link.0.GetConnectionEndpointPairs()?;
-            for index in 0..endpoints.Size()? {
-                let pair = endpoints.GetAt(index)?;
-                let local = pair.LocalHostName()?.CanonicalName()?.to_string();
-                let remote = pair.RemoteHostName()?.CanonicalName()?.to_string();
-                if let (Ok(local), Ok(remote)) =
-                    (local.parse::<Ipv4Addr>(), remote.parse::<Ipv4Addr>())
-                    && !local.is_unspecified()
-                    && !remote.is_unspecified()
-                {
-                    return Ok::<_, windows::core::Error>((local, remote));
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-    })
-    .await
-    .context("Windows no obtuvo una dirección IPv4 para Wi-Fi Direct")??;
-    confirm_peer_from((remote, 53318).into(), token, Some((local, 0).into()))
-        .await
-        .context("El grupo Wi-Fi Direct se formó, pero Android no confirmó el QR")?;
-    Ok(link)
+    pub fn running(&self) -> bool {
+        self.publisher.Status().ok() == Some(Status::Started)
+    }
+
+    pub fn link(&self, token: &str, profile: &str) -> String {
+        format!(
+            "redmiaudio://p2p/{token}?profile={profile}&ssid={}&key={}",
+            self.ssid, self.password
+        )
+    }
+}
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        let _ = self.publisher.Stop();
+    }
 }

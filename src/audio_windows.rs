@@ -16,6 +16,7 @@ use std::{
 use tokio::sync::mpsc;
 
 const WIRE_RATE: f64 = 48_000.0;
+const PLAYBACK_PREROLL_FRAMES: usize = 1_920; // 40 ms of audio at the wire rate.
 const MAX_QUEUED_SAMPLES: usize = 12_000; // 250 ms of mono audio.
 static CAPTURE_VOLUME: AtomicU16 = AtomicU16::new(100);
 
@@ -252,11 +253,25 @@ struct PlaybackState {
     next: [f32; 2],
     step: f64,
     wire_channels: usize,
+    buffering: bool,
 }
 
 impl PlaybackState {
     fn frame(&mut self) -> [f32; 2] {
+        if self.buffering {
+            if self.queue.len() < PLAYBACK_PREROLL_FRAMES * self.wire_channels {
+                return [0.0; 2];
+            }
+            self.phase = 1.0;
+            self.current = [0.0; 2];
+            self.next = [0.0; 2];
+            self.buffering = false;
+        }
         while self.phase >= 1.0 {
+            if self.queue.len() < self.wire_channels {
+                self.buffering = true;
+                return [0.0; 2];
+            }
             self.current = self.next;
             for channel in 0..self.wire_channels {
                 self.next[channel] = self.queue.pop_front().unwrap_or(0) as f32 / 32768.0;
@@ -311,6 +326,7 @@ impl Playback {
             next: [0.0; 2],
             step: WIRE_RATE / config.sample_rate as f64,
             wire_channels,
+            buffering: true,
         }));
         let error = |error| eprintln!("Reproducción WASAPI: {error}");
         let stream = match supported.sample_format() {
@@ -427,17 +443,38 @@ mod tests {
     #[test]
     fn stereo_playback_preserves_independent_channels() {
         let mut audio = PlaybackState {
-            queue: VecDeque::from([i16::MAX, i16::MIN]),
+            queue: VecDeque::from([i16::MAX, i16::MIN, i16::MAX, i16::MIN]),
             phase: 1.0,
             current: [0.0; 2],
             next: [0.0; 2],
             step: 1.0,
             wire_channels: 2,
+            buffering: false,
         };
         let _ = audio.frame();
         let frame = audio.frame();
         assert!(frame[0] > 0.9);
         assert!(frame[1] < -0.9);
         assert_eq!(device_frame([1.0, -1.0], 1), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn playback_waits_for_preroll_after_an_underrun() {
+        let mut audio = PlaybackState {
+            queue: VecDeque::new(),
+            phase: 1.0,
+            current: [0.0; 2],
+            next: [0.0; 2],
+            step: 1.0,
+            wire_channels: 1,
+            buffering: false,
+        };
+        assert_eq!(audio.frame(), [0.0; 2]);
+        audio.queue.resize(PLAYBACK_PREROLL_FRAMES - 1, i16::MAX);
+        assert_eq!(audio.frame(), [0.0; 2]);
+        assert_eq!(audio.queue.len(), PLAYBACK_PREROLL_FRAMES - 1);
+        audio.queue.push_back(i16::MAX);
+        audio.frame();
+        assert!(audio.frame()[0] > 0.9);
     }
 }

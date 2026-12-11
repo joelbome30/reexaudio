@@ -64,7 +64,7 @@ fn main() -> anyhow::Result<()> {
         (2, false, 500, 580),
         (3, false, 500, 580),
     ] {
-        ui.set_dark(dark);
+        ui.set_theme_index(i32::from(dark));
         window.set_size(slint::PhysicalSize::new(width, height));
         slint::platform::update_timers_and_animations();
         if step == 3 {

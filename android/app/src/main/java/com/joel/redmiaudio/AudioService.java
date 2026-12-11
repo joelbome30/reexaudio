@@ -17,6 +17,7 @@ import android.media.MediaRecorder;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -36,13 +37,19 @@ public class AudioService extends Service {
     public static final String SEND_MIC = "com.joel.redmiaudio.SEND_MIC";
     public static final String SEND_INTERNAL = "com.joel.redmiaudio.SEND_INTERNAL";
     public static final String STOP = "com.joel.redmiaudio.STOP";
+    public static final String TOGGLE_PAUSE = "com.joel.redmiaudio.TOGGLE_PAUSE";
     public static volatile String mode = "Detenido";
     public static volatile String connectionStatus = "Detenido";
     public static volatile String activePairing = "";
+    static volatile String activeDirection = "";
+    static volatile boolean playbackPaused;
+    private static volatile int level;
+    private static volatile long levelAt;
 
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build();
     private static volatile AudioTrack currentTrack;
+    private final Handler reconnectHandler = new Handler(Looper.getMainLooper());
     private volatile boolean running;
     private volatile WebSocket socket;
     private volatile Thread worker;
@@ -55,6 +62,7 @@ public class AudioService extends Service {
     private int bufferChunks;
     private int maxQueueChunks;
     private int profile;
+    private boolean directNetwork;
     private volatile long session;
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -64,9 +72,36 @@ public class AudioService extends Service {
         if (track != null) track.setVolume(volume);
     }
 
+    static int audioLevel() {
+        return android.os.SystemClock.elapsedRealtime() - levelAt < 300 ? level : 0;
+    }
+
+    private static void sampleLevel(byte[] samples, int length) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - levelAt < 80) return;
+        int peak = 0;
+        for (int i = 0; i + 1 < length; i += 2) {
+            int sample = (short) ((samples[i] & 255) | (samples[i + 1] << 8));
+            peak = Math.max(peak, Math.abs(sample));
+        }
+        level = Math.min(100, Math.round((float) Math.sqrt(peak / 32768.0) * 100));
+        levelAt = now;
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && TOGGLE_PAUSE.equals(intent.getAction())) {
+            if (running && PLAY.equals(activeDirection)) {
+                playbackPaused = !playbackPaused;
+                if (playbackPaused) {
+                    queue.clear();
+                    level = 0;
+                }
+            }
+            return START_NOT_STICKY;
+        }
         if (intent == null || STOP.equals(intent.getAction())) {
             connectionStatus = "Detenido";
+            DirectWifi.endTemporaryConnection();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -78,17 +113,23 @@ public class AudioService extends Service {
             return START_NOT_STICKY;
         }
         profile = Math.max(0, Math.min(2, intent.getIntExtra("buffer", 1)));
-        bufferChunks = new int[]{1, 2, 3}[profile];
-        maxQueueChunks = new int[]{4, 7, 10}[profile];
+        bufferChunks = new int[]{4, 4, 3}[profile];
+        maxQueueChunks = new int[]{8, 9, 10}[profile];
+        directNetwork = intent.getBooleanExtra("directNetwork", false);
         running = true;
+        activeDirection = action;
         session++;
         long activeSession = session;
         mode = PLAY.equals(action) ? "Escuchando el PC" :
                 (SEND_MIC.equals(action) ? "Enviando micrófono" : "Enviando audio del celular");
         connectionStatus = "Conectando";
-        int type = PLAY.equals(action) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK :
-                (SEND_MIC.equals(action) ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE :
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+        if (PLAY.equals(action)) {
+            type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+        } else if (SEND_MIC.equals(action)) {
+            type = Build.VERSION.SDK_INT >= 30 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    : ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE;
+        }
         startForeground(1, notification(mode), type);
         holdAwake();
 
@@ -108,11 +149,17 @@ public class AudioService extends Service {
 
         String endpoint = PLAY.equals(action) ? "/listen" : "/send";
         String profileName = new String[]{"performance", "balanced", "quality"}[profile];
-        Request request = new Request.Builder().url(pairing.replaceFirst("^http", "ws")
-                + endpoint + "?profile=" + profileName).build();
+        Request request;
+        try {
+            request = new Request.Builder().url(pairing.replaceFirst("^http", "ws")
+                    + endpoint + "?profile=" + profileName).build();
+        } catch (IllegalArgumentException error) {
+            connectionStatus = "El enlace del PC no es válido. Escanea un QR nuevo.";
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         activePairing = pairing;
         int[] reconnectAttempts = {0};
-        Handler reconnectHandler = new Handler(Looper.getMainLooper());
         connectSocket(request, action, activeSession, reconnectAttempts, reconnectHandler);
         return START_NOT_STICKY;
     }
@@ -120,7 +167,25 @@ public class AudioService extends Service {
     private void connectSocket(Request request, String action, long activeSession,
                                int[] reconnectAttempts, Handler reconnectHandler) {
         boolean[] failed = {false};
-        socket = CLIENT.newWebSocket(request, new WebSocketListener() {
+        OkHttpClient client = CLIENT;
+        if (directNetwork) {
+            if (DirectWifi.internetRestricted) {
+                connectionStatus = DirectWifi.status;
+                stopSelf();
+                return;
+            }
+            android.net.Network network = DirectWifi.networkFor(activePairing);
+            if (network == null) {
+                if (!scheduleReconnect(request, action, activeSession, reconnectAttempts, reconnectHandler)) {
+                    connectionStatus = "Se perdió la red directa. Vuelve a escanear el QR.";
+                    stopSelf();
+                }
+                return;
+            }
+            client = CLIENT.newBuilder().socketFactory(network.getSocketFactory())
+                    .proxy(java.net.Proxy.NO_PROXY).build();
+        }
+        socket = client.newWebSocket(request, new WebSocketListener() {
             @Override public void onOpen(WebSocket webSocket, Response response) {
                 if (activeSession != session || !running) return;
                 connectionStatus = "Conectado";
@@ -133,7 +198,8 @@ public class AudioService extends Service {
             }
 
             @Override public void onMessage(WebSocket webSocket, ByteString bytes) {
-                if (activeSession != session || !running || socket != webSocket || !PLAY.equals(action)) return;
+                if (activeSession != session || !running || socket != webSocket || !PLAY.equals(action)
+                        || playbackPaused || bytes.size() % 4 != 0) return;
                 while (queue.size() >= maxQueueChunks) queue.poll();
                 queue.offer(bytes.toByteArray());
             }
@@ -143,6 +209,12 @@ public class AudioService extends Service {
                     Log.e("RedmiAudio", "Connection failed", error);
                     failed[0] = true;
                     socket = null;
+                    if (response != null && (response.code() == 404 || response.code() == 409)) {
+                        connectionStatus = response.code() == 404 ? "Escanea un QR actualizado del PC."
+                                : "El PC rechazó esta dirección de audio. Revisa los ajustes de audio.";
+                        stopSelf();
+                        return;
+                    }
                     if (scheduleReconnect(request, action, activeSession,
                             reconnectAttempts, reconnectHandler)) return;
                     mode = "No se pudo conectar al PC";
@@ -223,7 +295,6 @@ public class AudioService extends Service {
         if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException("AudioTrack");
         track.setVolume(volume);
         currentTrack = track;
-        track.play();
     }
 
     private void startPlaybackWorker() {
@@ -233,29 +304,69 @@ public class AudioService extends Service {
         if (previous != null) previous.interrupt();
         playbackWorkerSession = activeSession;
         worker = new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
             try {
                 boolean prebuffering = true;
+                boolean paused = false;
+                int target = bufferChunks;
+                int packetMillis = new int[]{10, 20, 40}[profile];
+                int underruns = 0;
                 while (running && activeSession == session) {
-                    if (prebuffering && queue.size() < bufferChunks) {
-                        Thread.sleep(5);
+                    AudioTrack track = currentTrack;
+                    if (track == null || activeSession != session) return;
+                    if (playbackPaused) {
+                        if (!paused) {
+                            track.pause();
+                            track.flush();
+                            queue.clear();
+                            prebuffering = true;
+                            paused = true;
+                        }
+                        Thread.sleep(40);
                         continue;
                     }
-                    prebuffering = false;
-                    byte[] data = queue.poll(100, TimeUnit.MILLISECONDS);
-                    AudioTrack track = currentTrack;
-                    if (data != null && track != null && activeSession == session) {
-                        int written = track.write(data, 0, data.length, AudioTrack.WRITE_BLOCKING);
-                        if (written < 0 && activeSession == session) {
-                            connectionStatus = "Error de reproducción: " + written;
-                            stopSelf();
-                            break;
+                    paused = false;
+                    if (prebuffering) {
+                        if (queue.size() < target) {
+                            Thread.sleep(5);
+                            continue;
                         }
-                    } else if (data == null) {
-                        prebuffering = true;
+                        underruns = track.getUnderrunCount();
+                        track.play();
+                        prebuffering = false;
                     }
+                    byte[] data = queue.poll(Math.max(40, packetMillis * 2), TimeUnit.MILLISECONDS);
+                    if (!running || activeSession != session) return;
+                    if (playbackPaused) continue;
+                    if (data == null) {
+                        if (track.getUnderrunCount() != underruns) {
+                            track.pause();
+                            target = Math.min(target + 1, maxQueueChunks - 1);
+                            prebuffering = true;
+                        }
+                        continue;
+                    }
+                    for (int offset = 0; offset < data.length && running && activeSession == session;) {
+                        int written = track.write(data, offset, data.length - offset, AudioTrack.WRITE_BLOCKING);
+                        if (written <= 0) {
+                            if (running && activeSession == session) {
+                                connectionStatus = "Error de reproducción: " + written;
+                                stopSelf();
+                            }
+                            return;
+                        }
+                        offset += written;
+                    }
+                    if (!playbackPaused && activeSession == session) sampleLevel(data, data.length);
                 }
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
+            } catch (IllegalStateException error) {
+                if (running && activeSession == session) {
+                    Log.e("RedmiAudio", "Playback failed", error);
+                    connectionStatus = "No se pudo mantener la salida de audio.";
+                    stopSelf();
+                }
             }
         }, "RedmiAudioPlayback");
         worker.start();
@@ -306,10 +417,12 @@ public class AudioService extends Service {
                     int count = activeRecorder.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
                     if (count <= 0) break;
                     if (!running || socket != webSocket) break;
-                    if (webSocket.queueSize() < 262144
-                            && !webSocket.send(ByteString.of(buffer, 0, count))) {
-                        webSocket.cancel();
-                        break;
+                    if (webSocket.queueSize() < 262144) {
+                        if (!webSocket.send(ByteString.of(buffer, 0, count))) {
+                            webSocket.cancel();
+                            break;
+                        }
+                        if (socket == webSocket) sampleLevel(buffer, count);
                     }
                 }
             } catch (IllegalStateException error) {
@@ -325,7 +438,12 @@ public class AudioService extends Service {
     private void cleanup() {
         running = false;
         session++;
+        reconnectHandler.removeCallbacksAndMessages(null);
         activePairing = "";
+        activeDirection = "";
+        playbackPaused = false;
+        level = 0;
+        levelAt = 0;
         WebSocket oldSocket = socket;
         socket = null;
         if (oldSocket != null) oldSocket.cancel();

@@ -52,7 +52,20 @@ public class MainActivity extends Activity {
     private String pendingAction;
     private AppStyle style;
     private ScrollView scroller;
+    private final LinearLayout[] pages = new LinearLayout[3];
+    private final int[] tabScroll = new int[3];
+    private BottomNavigation navigation;
+    private int selectedTab;
+    private Button connectShortcut;
+    private TextView deviceState;
+    private TextView directionLabel;
+    private android.widget.ProgressBar audioMeter;
+    private LinearLayout miniPlayer;
+    private TextView miniTitle;
+    private Button miniPause;
+    private Button forgetDevice;
     private Button retryButton;
+    private Button connectWithoutInternet;
     private TextView connectionLabel;
     private TextView status;
     private Spinner bufferSpinner;
@@ -66,79 +79,138 @@ public class MainActivity extends Activity {
         style = new AppStyle(this);
         style.apply();
         super.onCreate(state);
+        if (state != null) {
+            selectedTab = Math.max(0, Math.min(pages.length - 1, state.getInt("selectedTab", 0)));
+            int[] offsets = state.getIntArray("tabScroll");
+            if (offsets != null && offsets.length == tabScroll.length)
+                System.arraycopy(offsets, 0, tabScroll, 0, tabScroll.length);
+        }
         pairing = getPreferences(MODE_PRIVATE).getString("pairing", "");
         p2pToken = getPreferences(MODE_PRIVATE).getString("p2pToken", "");
         p2pPeer = getPreferences(MODE_PRIVATE).getString("p2pPeer", "");
         if (!p2pToken.isEmpty()) pairing = AudioService.activePairing;
+        if (DirectWifi.credentials != null) pairing = DirectWifi.pairing();
 
         buildInterface();
-        if (!p2pToken.isEmpty() && pairing.isEmpty() && "Detenido".equals(AudioService.mode)) startP2p();
+        if (DirectWifi.credentials == null && !p2pToken.isEmpty()
+                && pairing.isEmpty() && "Detenido".equals(AudioService.mode)) startP2p();
     }
 
     private void buildInterface() {
-        int scrollPosition = scroller == null ? 0 : scroller.getScrollY();
+        if (scroller != null) tabScroll[selectedTab] = scroller.getScrollY();
         style = new AppStyle(this);
         style.apply();
+        boolean bubble = getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("bubbleNavigation", true);
+        LinearLayout shell = style.column();
+        shell.setBackgroundColor(style.background);
+        LinearLayout chrome = style.column();
+        int gutter = Math.max(18, (getResources().getConfiguration().screenWidthDp - 680) / 2);
+        chrome.setPadding(dp(gutter), dp(12), dp(gutter), dp(6));
+        shell.addView(chrome, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout layout = style.column();
-        layout.setPadding(dp(20), dp(24), dp(20), dp(28));
-        layout.setBackgroundColor(style.background);
+        layout.setPadding(dp(gutter), 0, dp(gutter), dp(18));
         scroller = new ScrollView(this);
         scroller.setFillViewport(true);
         scroller.setClipToPadding(false);
         scroller.addView(layout);
-        setContentView(scroller);
+        shell.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int i = 0; i < pages.length; i++) {
+            pages[i] = style.column();
+            layout.addView(pages[i], new LinearLayout.LayoutParams(-1, -2));
+        }
+        miniPlayer = new LinearLayout(this);
+        miniPlayer.setGravity(Gravity.CENTER_VERTICAL);
+        miniPlayer.setPadding(dp(12), dp(3), dp(5), dp(3));
+        miniPlayer.setBackground(style.shape(style.surface, 18));
+        LinearLayout.LayoutParams miniParams = new LinearLayout.LayoutParams(-1, -2);
+        miniParams.setMargins(dp(gutter), dp(4), dp(gutter), dp(5));
+        shell.addView(miniPlayer, miniParams);
+        miniTitle = style.label("", 14, false);
+        miniPlayer.addView(miniTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        miniPause = style.button("Pausar", false, this::togglePause);
+        miniPause.setMinHeight(dp(48));
+        miniPlayer.addView(miniPause);
+        Button miniStop = style.button("Detener", false, this::stopAudio);
+        miniStop.setMinHeight(dp(48));
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(-2, -2);
+        stopParams.setMarginStart(dp(4));
+        miniPlayer.addView(miniStop, stopParams);
+        navigation = new BottomNavigation(style, bubble, this::selectTab);
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1, dp(bubble ? 66 : 65));
+        if (bubble) navParams.setMargins(dp(14), dp(4), dp(14), dp(10));
+        shell.addView(navigation, navParams);
+        getWindow().setNavigationBarColor(bubble ? style.background : style.surface);
+        setContentView(shell);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(20));
-        layout.addView(header);
+        header.setPadding(0, 0, 0, dp(12));
+        chrome.addView(header);
         ImageView logo = new ImageView(this);
         logo.setImageResource(com.joel.redmiaudio.R.drawable.reexaudio_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setBackground(style.shape(0xFFFFFFFF, 12));
         logo.setPadding(dp(5), dp(5), dp(5), dp(5));
-        header.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        header.addView(logo, new LinearLayout.LayoutParams(dp(46), dp(46)));
         LinearLayout heading = style.column();
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1);
         headingParams.setMarginStart(dp(12));
         header.addView(heading, headingParams);
-        heading.addView(style.title("ReExAudio", 32));
-        TextView subtitle = style.label("Tu audio, de un dispositivo a otro", 15, true);
+        heading.addView(style.title("ReExAudio", 27));
+        TextView subtitle = style.label("Audio entre dispositivos", 13, true);
         subtitle.setPadding(0, dp(4), 0, 0);
         heading.addView(subtitle);
         status = style.label("", 15, false);
         status.setTextColor(style.onContainer);
-        status.setPadding(dp(18), dp(16), dp(18), dp(16));
+        status.setPadding(dp(14), dp(10), dp(14), dp(10));
         status.setBackground(style.shape(style.container, 18));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        layout.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        chrome.addView(status, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout connection = style.card(layout, "Conectar al PC",
+        LinearLayout connection = style.card(pages[1], "Conectar al PC",
                 "Escanea el QR de la ventana de ReExAudio para enlazar tus dispositivos.");
         connectionLabel = style.label("", 13, true);
         connection.addView(connectionLabel);
         style.addButton(connection, "Escanear QR del PC", true, this::openQrCamera);
         style.addButton(connection, "Pegar enlace o código", false, this::pastePairing);
         retryButton = style.addButton(connection, "Reintentar Wi-Fi Direct", false, this::startP2p);
+        connectWithoutInternet = style.addButton(connection, "Conectar de todos modos", false,
+                this::confirmConnectionWithoutInternet);
 
-        LinearLayout audio = style.card(layout, "Audio", "Elige dónde quieres escuchar.");
+        forgetDevice = style.addButton(connection, "Olvidar conexión", false, this::forgetPairing);
+
+        LinearLayout audio = style.card(pages[0], "Audio", "");
+        LinearLayout deviceRow = new LinearLayout(this);
+        deviceRow.setGravity(Gravity.CENTER_VERTICAL);
+        deviceRow.setPadding(0, dp(8), 0, dp(8));
+        ImageView deviceIcon = new ImageView(this);
+        deviceIcon.setImageResource(R.drawable.nav_connect);
+        deviceIcon.setColorFilter(style.primary);
+        deviceIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        deviceRow.addView(deviceIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        deviceState = style.label("", 14, true);
+        LinearLayout.LayoutParams deviceText = new LinearLayout.LayoutParams(0, -2, 1);
+        deviceText.setMarginStart(dp(9));
+        deviceRow.addView(deviceState, deviceText);
+        audio.addView(deviceRow);
+        directionLabel = style.label("", 14, true);
+        audio.addView(directionLabel);
+        audioMeter = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        audioMeter.setMax(100);
+        audioMeter.setProgressTintList(ColorStateList.valueOf(style.primary));
+        audioMeter.setProgressBackgroundTintList(ColorStateList.valueOf(style.container));
+        audioMeter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        audio.addView(audioMeter, new LinearLayout.LayoutParams(-1, dp(9)));
+        connectShortcut = style.addButton(audio, "Conectar un PC", false, () -> selectTab(1));
         style.addButton(audio, "Escuchar el PC", true, () -> begin(AudioService.PLAY));
-        TextView listeningHint = style.label("Sigue escuchando con la pantalla apagada.", 13, true);
-        listeningHint.setPadding(dp(4), dp(8), dp(4), dp(6));
-        audio.addView(listeningHint);
-        style.addButton(audio, "Enviar audio del celular al PC", false, () -> begin(AudioService.SEND_INTERNAL));
-        style.addButton(audio, "Enviar micrófono al PC", false, () -> begin(AudioService.SEND_MIC));
-        Button stop = style.addButton(audio, "Detener audio", false, () -> {
-            audioRequested = false;
-            audioHandler.removeCallbacksAndMessages(null);
-            startService(new Intent(this, AudioService.class).setAction(AudioService.STOP));
-            showStatus("Audio detenido");
-        });
-        stop.setTextColor(style.primary);
-        stop.setBackgroundTintList(ColorStateList.valueOf(style.surface));
+        LinearLayout send = style.card(pages[0], "Compartir con el PC", "");
+        style.addButton(send, "Enviar audio del celular", false, () -> begin(AudioService.SEND_INTERNAL));
+        style.addButton(send, "Enviar micrófono", false, () -> begin(AudioService.SEND_MIC));
+        LinearLayout volumeGroup = style.card(pages[0], "Volumen de escucha", "");
 
-        LinearLayout settings = style.card(layout, "Ajustes de audio", "Ajusta el retardo y el volumen a tu gusto.");
+        LinearLayout settings = style.card(pages[2], "Ajustes de audio", "Ajusta el retardo y el volumen a tu gusto.");
         settings.addView(style.title("Perfil de latencia", 16));
         bufferSpinner = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item,
@@ -160,7 +232,8 @@ public class MainActivity extends Activity {
         bufferSpinner.setAdapter(adapter);
         bufferSpinner.setContentDescription("Perfil de latencia");
         bufferSpinner.setBackgroundTintList(ColorStateList.valueOf(style.primary));
-        bufferSpinner.setSelection(getPreferences(MODE_PRIVATE).getInt("buffer", 1));
+        bufferSpinner.setSelection(Math.max(0, Math.min(2,
+                getPreferences(MODE_PRIVATE).getInt("buffer", 1))));
         settings.addView(bufferSpinner, new LinearLayout.LayoutParams(-1, -2));
         TextView profileHint = style.label("", 13, true);
         settings.addView(profileHint);
@@ -174,11 +247,8 @@ public class MainActivity extends Activity {
             }
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        TextView volumeLabel = style.title("Volumen en el celular", 16);
-        volumeLabel.setPadding(0, dp(22), 0, dp(4));
-        settings.addView(volumeLabel);
         TextView volumeValue = style.label("", 14, true);
-        settings.addView(volumeValue);
+        volumeGroup.addView(volumeValue);
         volumeBar = new SeekBar(this);
         volumeBar.setMax(100);
         volumeBar.setProgress(getPreferences(MODE_PRIVATE).getInt("volume", 100));
@@ -187,7 +257,7 @@ public class MainActivity extends Activity {
         volumeBar.setProgressTintList(ColorStateList.valueOf(style.primary));
         volumeBar.setProgressBackgroundTintList(ColorStateList.valueOf(style.container));
         volumeValue.setText(volumeBar.getProgress() + " %");
-        settings.addView(volumeBar, new LinearLayout.LayoutParams(-1, dp(48)));
+        volumeGroup.addView(volumeBar, new LinearLayout.LayoutParams(-1, dp(48)));
         volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 volumeValue.setText(progress + " %");
@@ -200,22 +270,26 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar bar) {}
         });
 
-        LinearLayout appearance = style.card(layout, "Apariencia", "Los mismos acentos que en tu PC.");
-        Switch theme = new Switch(this);
-        theme.setText("Tema oscuro");
-        theme.setTextColor(style.text);
-        theme.setTextSize(16);
-        theme.setMinHeight(dp(48));
-        theme.setChecked(style.dark);
-        theme.setThumbTintList(ColorStateList.valueOf(style.primary));
-        theme.setTrackTintList(ColorStateList.valueOf(style.container));
-        appearance.addView(theme, new LinearLayout.LayoutParams(-1, -2));
-        theme.setOnCheckedChangeListener((button, checked) -> {
-            getSharedPreferences("appearance", MODE_PRIVATE).edit().putBoolean("dark", checked).apply();
-            buildInterface();
-        });
+        LinearLayout connectivity = style.card(pages[2], "Conectividad", "");
+        Switch preserveInternet = new Switch(this);
+        preserveInternet.setText("Conservar Internet en Wi-Fi Direct");
+        preserveInternet.setTextColor(style.text);
+        preserveInternet.setMinHeight(dp(48));
+        preserveInternet.setChecked(getSharedPreferences("connectivity", MODE_PRIVATE)
+                .getBoolean("preserveInternet", true));
+        preserveInternet.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences("connectivity", MODE_PRIVATE).edit()
+                        .putBoolean("preserveInternet", checked).apply());
+        connectivity.addView(preserveInternet);
+        connectivity.addView(style.label("Se aplica al volver a conectar. En móviles con una sola red Wi-Fi, usa Wi-Fi local para seguir conectado a Internet.", 13, true));
+
+        LinearLayout appearance = style.card(pages[2], "Apariencia", "");
+        addThemeChoices(appearance);
+        TextView accentLabel = style.title("Acento", 16);
+        accentLabel.setPadding(0, dp(14), 0, 0);
+        appearance.addView(accentLabel);
         LinearLayout accents = new LinearLayout(this);
-        String[] names = {"Azul", "Verde", "Lila"};
+        String[] names = {"Azul", "Verde", "Lila", "Coral"};
         for (int i = 0; i < names.length; i++) {
             final int selected = i;
             boolean active = style.accentIndex == i;
@@ -225,20 +299,156 @@ public class MainActivity extends Activity {
             });
             button.setContentDescription("Acento " + names[i] + (active ? ", seleccionado" : ""));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-            params.setMarginEnd(dp(i < 2 ? 6 : 0));
+            params.setMarginEnd(dp(i < names.length - 1 ? 5 : 0));
+            button.setPadding(dp(5), dp(8), dp(5), dp(8));
+            style.connected(button, active, i == 0, i == names.length - 1);
             params.topMargin = dp(12);
             accents.addView(button, params);
         }
         appearance.addView(accents);
+        LinearLayout navigationSettings = style.card(pages[2], "Navegación", "Estilo de la barra inferior");
+        LinearLayout variants = new LinearLayout(this);
+        addNavigationStyle(variants, "Burbuja", true, bubble);
+        addNavigationStyle(variants, "Bloque", false, bubble);
+        navigationSettings.addView(variants);
         String version = "";
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (PackageManager.NameNotFoundException ignored) {}
-        TextView footer = style.label("ReExAudio " + version + " · Linux + Android", 12, true);
+        TextView footer = style.label("ReExAudio " + version, 12, true);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(24), 0, 0);
-        layout.addView(footer);
+        LinearLayout about = style.card(pages[2], "Acerca de", "");
+        footer.setGravity(Gravity.START);
+        footer.setPadding(0, dp(6), 0, 0);
+        about.addView(footer);
+        showSelectedTab(false);
         updateStatus();
-        scroller.post(() -> scroller.scrollTo(0, scrollPosition));
+    }
+
+    private void addThemeChoices(LinearLayout parent) {
+        String[] themes = {"Claro", "Oscuro", "AMOLED", "Sistema"};
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(8), 0, 0);
+        for (int i = 0; i < themes.length; i++) {
+            final int theme = i;
+            boolean selected = i == style.themeIndex;
+            Button choice = style.button(themes[i], selected, () -> {
+                if (theme == style.themeIndex) return;
+                getSharedPreferences("appearance", MODE_PRIVATE).edit().putInt("theme", theme).apply();
+                buildInterface();
+            });
+            style.connected(choice, selected, i == 0, i == themes.length - 1);
+            choice.setPadding(dp(3), 0, dp(3), 0);
+            choice.setTextSize(13);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1);
+            if (i < themes.length - 1) params.setMarginEnd(dp(2));
+            row.addView(choice, params);
+        }
+        parent.addView(row);
+    }
+
+    private void stopAudio() {
+        audioRequested = false;
+        audioHandler.removeCallbacksAndMessages(null);
+        startService(new Intent(this, AudioService.class).setAction(AudioService.STOP));
+        showStatus("Audio detenido");
+        audioHandler.postDelayed(this::updateStatus, 250);
+    }
+
+    private void togglePause() {
+        startService(new Intent(this, AudioService.class).setAction(AudioService.TOGGLE_PAUSE));
+    }
+
+    private void forgetPairing() {
+        stopForNewPairing();
+        DirectWifi.disconnect();
+        stopP2pListener();
+        pairing = "";
+        p2pToken = "";
+        p2pPeer = "";
+        p2pStatus = "";
+        getPreferences(MODE_PRIVATE).edit().remove("pairing").remove("p2pToken").remove("p2pPeer").apply();
+        updateStatus();
+        audioHandler.postDelayed(this::updateStatus, 250);
+    }
+
+    private void renderAudioControls() {
+        String direction = AudioService.activeDirection;
+        boolean active = !direction.isEmpty();
+        boolean listening = AudioService.PLAY.equals(direction);
+        String address = pairing.isEmpty() ? "" : Uri.parse(pairing).getHost();
+        setChangedText(deviceState, address == null || address.isEmpty()
+                ? "Sin dispositivo guardado" : "PC · " + address);
+        String label = AudioService.playbackPaused ? "En pausa" : listening ? "PC → celular"
+                : AudioService.SEND_MIC.equals(direction) ? "Micrófono → PC"
+                : active ? "Celular → PC" : "Sin transmisión";
+        setChangedText(directionLabel, label);
+        miniPlayer.setVisibility(active ? View.VISIBLE : View.GONE);
+        setChangedText(miniTitle, label);
+        miniPause.setVisibility(listening ? View.VISIBLE : View.GONE);
+        setChangedText(miniPause, AudioService.playbackPaused ? "Reanudar" : "Pausar");
+        audioMeter.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (active && selectedTab == 0) {
+            int level = AudioService.playbackPaused ? 0 : AudioService.audioLevel();
+            if (level != audioMeter.getProgress()) audioMeter.setProgress(level, true);
+        }
+    }
+
+    private static void setChangedText(TextView view, String value) {
+        if (!value.contentEquals(view.getText())) view.setText(value);
+    }
+
+    private void addNavigationStyle(LinearLayout row, String title, boolean value, boolean current) {
+        Button choice = style.button(title, current == value, () -> {
+            if (current == value) return;
+            getSharedPreferences("appearance", MODE_PRIVATE).edit().putBoolean("bubbleNavigation", value).apply();
+            buildInterface();
+        });
+        choice.setSelected(current == value);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        if (value) params.setMarginEnd(dp(8));
+        row.addView(choice, params);
+    }
+
+    private void selectTab(int tab) {
+        if (tab == selectedTab) return;
+        tabScroll[selectedTab] = scroller.getScrollY();
+        selectedTab = tab;
+        showSelectedTab(true);
+    }
+
+    private void showSelectedTab(boolean animate) {
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].animate().cancel();
+            pages[i].setAlpha(1f);
+            pages[i].setTranslationY(0f);
+            pages[i].setVisibility(i == selectedTab ? View.VISIBLE : View.GONE);
+        }
+        navigation.select(selectedTab);
+        renderAudioControls();
+        scroller.scrollTo(0, 0);
+        int tab = selectedTab;
+        ScrollView current = scroller;
+        current.post(() -> {
+            if (scroller == current && selectedTab == tab) current.scrollTo(0, tabScroll[tab]);
+        });
+        if (animate) {
+            pages[tab].setAlpha(.72f);
+            pages[tab].setTranslationY(dp(5));
+            pages[tab].animate().alpha(1f).translationY(0f).setDuration(165).start();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (scroller != null) tabScroll[selectedTab] = scroller.getScrollY();
+        state.putInt("selectedTab", selectedTab);
+        state.putIntArray("tabScroll", tabScroll);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override public void onBackPressed() {
+        if (selectedTab != 0) selectTab(0);
+        else super.onBackPressed();
     }
 
     private int dp(int value) { return style.dp(value); }
@@ -270,21 +480,53 @@ public class MainActivity extends Activity {
     }
 
     private void showStatus(String message) {
-        if (!message.contentEquals(status.getText())) status.setText(message);
+        setChangedText(status, message);
     }
 
     private void updateStatus() {
-        retryButton.setVisibility(p2pToken.isEmpty() ? View.GONE : View.VISIBLE);
-        connectionLabel.setText(!p2pToken.isEmpty() ? "Wi-Fi Direct · Sin router"
+        connectShortcut.setVisibility(pairing.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean windowsDirect = DirectWifi.credentials != null;
+        boolean restricted = windowsDirect && DirectWifi.internetRestricted;
+        retryButton.setVisibility(!restricted && (!p2pToken.isEmpty() || windowsDirect)
+                && pairing.isEmpty() ? View.VISIBLE : View.GONE);
+        connectWithoutInternet.setVisibility(restricted ? View.VISIBLE : View.GONE);
+        forgetDevice.setVisibility(!pairing.isEmpty() || windowsDirect || !p2pToken.isEmpty() ? View.VISIBLE : View.GONE);
+        renderAudioControls();
+        setChangedText(connectionLabel, restricted
+                ? "Para conservar Internet, cambia el PC a Wi-Fi local y escanea el nuevo QR."
+                : !p2pToken.isEmpty() || windowsDirect ? "Wi-Fi Direct · Sin router"
                 : pairing.isEmpty() ? "Wi-Fi Direct o Wi-Fi local" : "Wi-Fi local · " + Uri.parse(pairing).getHost());
         if (audioRequested) {
-            showStatus("Conectado".equals(AudioService.connectionStatus) ? AudioService.mode : AudioService.connectionStatus);
+            showStatus("Conectado".equals(AudioService.connectionStatus)
+                    ? AudioService.playbackPaused ? "Pausado" : AudioService.mode : AudioService.connectionStatus);
             return;
         }
         showStatus(pairing.isEmpty() ?
-                (p2pToken.isEmpty() ? "Escanea el QR del PC para conectar." :
+                (windowsDirect ? DirectWifi.status : p2pToken.isEmpty() ? "Escanea el QR del PC para conectar." :
                         (p2pStatus.isEmpty() ? "P2P: esperando conexión directa del PC…" : p2pStatus)) :
-                "PC enlazado: " + Uri.parse(pairing).getHost() + "\n" + AudioService.mode);
+                ((!p2pToken.isEmpty() || windowsDirect) ? "PC enlazado: " : "PC guardado: ") + Uri.parse(pairing).getHost());
+    }
+
+    private void confirmConnectionWithoutInternet() {
+        DirectWifi.Credentials target = DirectWifi.credentials;
+        if (target == null || !DirectWifi.internetRestricted) return;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("¿Conectar por Wi-Fi Direct?")
+                .setMessage("El teléfono podría perder Internet durante esta conexión. "
+                        + "El permiso solo se aplica a este intento.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Conectar", (window, which) -> {
+                    if (target != DirectWifi.credentials || !DirectWifi.internetRestricted) return;
+                    DirectWifi.connect(this, true);
+                    p2pHandler.removeCallbacks(directRefresh);
+                    refreshDirectWifi();
+                }).create();
+        dialog.setOnShowListener(window -> {
+            dialog.getWindow().setBackgroundDrawable(style.shape(style.surface, 28));
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(style.primary);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(style.primary);
+        });
+        dialog.show();
     }
 
     private void setP2pStatus(String message) {
@@ -293,8 +535,10 @@ public class MainActivity extends Activity {
     }
 
     private void begin(String action) {
+        if (DirectWifi.credentials != null) pairing = DirectWifi.pairing();
         if (pairing.isEmpty()) {
-            Toast.makeText(this, p2pToken.isEmpty() ? "Primero escanea el QR del PC" :
+            Toast.makeText(this, DirectWifi.credentials != null ? "Espera a que Android se una a la red del PC" :
+                    p2pToken.isEmpty() ? "Primero escanea el QR del PC" :
                     "Busca y conecta este celular desde el PC", Toast.LENGTH_LONG).show();
             return;
         }
@@ -316,6 +560,7 @@ public class MainActivity extends Activity {
         getPreferences(MODE_PRIVATE).edit().putInt("buffer", bufferSpinner.getSelectedItemPosition()).apply();
         Intent intent = new Intent(this, AudioService.class).setAction(action);
         intent.putExtra("pairing", pairing);
+        intent.putExtra("directNetwork", DirectWifi.credentials != null);
         intent.putExtra("buffer", bufferSpinner.getSelectedItemPosition());
         intent.putExtra("volume", volumeBar.getProgress() / 100f);
         if (projectionData != null) {
@@ -326,14 +571,16 @@ public class MainActivity extends Activity {
         AudioService.connectionStatus = "Conectando";
         startForegroundService(intent);
         showStatus("Conectando con el PC…");
+        audioHandler.removeCallbacksAndMessages(null);
         audioHandler.postDelayed(this::refreshAudioStatus, 700);
     }
 
     private void refreshAudioStatus() {
         if (!audioRequested) return;
         String state = AudioService.connectionStatus;
+        renderAudioControls();
         if ("Conectado".equals(state)) {
-            showStatus(AudioService.mode);
+            showStatus(AudioService.playbackPaused ? "Pausado" : AudioService.mode);
         } else if ("Conectando".equals(state) || state.startsWith("Reconectando")) {
             showStatus(state);
         } else {
@@ -341,7 +588,7 @@ public class MainActivity extends Activity {
             audioRequested = false;
             return;
         }
-        audioHandler.postDelayed(this::refreshAudioStatus, 700);
+        audioHandler.postDelayed(this::refreshAudioStatus, selectedTab == 0 ? 160 : 700);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -361,46 +608,87 @@ public class MainActivity extends Activity {
     private void processQr(String text) {
         Uri uri = Uri.parse(text);
         String profile = uri.isHierarchical() ? uri.getQueryParameter("profile") : null;
-        if ("performance".equals(profile)) bufferSpinner.setSelection(0);
-        else if ("balanced".equals(profile)) bufferSpinner.setSelection(1);
-        else if ("quality".equals(profile)) bufferSpinner.setSelection(2);
         if ("redmiaudio".equals(uri.getScheme()) && "p2p".equals(uri.getHost())
                 && uri.getPathSegments().size() == 1) {
-            audioRequested = false;
-            p2pToken = uri.getLastPathSegment();
-            p2pPeer = uri.getQueryParameter("peer");
-            if (p2pPeer == null) p2pPeer = "";
+            if (uri.getQueryParameter("ssid") != null || uri.getQueryParameter("key") != null) {
+                try {
+                    DirectWifi.Credentials credentials = DirectWifi.Credentials.from(uri);
+                    stopForNewPairing();
+                    stopP2pListener();
+                    p2pToken = "";
+                    p2pPeer = "";
+                    pairing = "";
+                    getPreferences(MODE_PRIVATE).edit().remove("pairing")
+                            .remove("p2pToken").remove("p2pPeer").apply();
+                    DirectWifi.disconnect();
+                    DirectWifi.credentials = credentials;
+                    applyQrProfile(profile);
+                    startP2p();
+                } catch (IllegalArgumentException error) {
+                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                }
+                return;
+            }
+            String token = uri.getLastPathSegment();
+            String peer = uri.getQueryParameter("peer");
+            if (peer == null) peer = "";
+            if (!P2pPairing.isValid(token, peer)) {
+                Toast.makeText(this, "Ese QR de Wi-Fi Direct no es válido", Toast.LENGTH_LONG).show();
+                return;
+            }
+            stopForNewPairing();
+            DirectWifi.disconnect();
+            p2pToken = token;
+            p2pPeer = peer;
             p2pStatus = "";
             pairing = "";
             getPreferences(MODE_PRIVATE).edit().putString("p2pToken", p2pToken)
                     .putString("p2pPeer", p2pPeer).remove("pairing").apply();
+            applyQrProfile(profile);
             updateStatus();
             startP2p();
         } else if (("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
                 && uri.getHost() != null && uri.getPathSegments().size() == 1) {
-            audioRequested = false;
-            ++p2pGeneration;
-            p2pHandler.removeCallbacksAndMessages(null);
-            ServerSocket server = p2pServer;
-            p2pServer = null;
-            if (server != null) try { server.close(); } catch (IOException ignored) {}
+            stopForNewPairing();
+            DirectWifi.disconnect();
+            stopP2pListener();
             pairing = uri.buildUpon().clearQuery().build().toString();
             p2pToken = "";
             p2pPeer = "";
             getPreferences(MODE_PRIVATE).edit().putString("pairing", pairing)
                     .remove("p2pToken").remove("p2pPeer").apply();
+            applyQrProfile(profile);
             updateStatus();
         } else {
             Toast.makeText(this, "Ese QR no es de ReExAudio", Toast.LENGTH_LONG).show();
         }
     }
 
+    private void applyQrProfile(String profile) {
+        int index = "performance".equals(profile) ? 0 : "balanced".equals(profile) ? 1
+                : "quality".equals(profile) ? 2 : -1;
+        if (index >= 0) {
+            getPreferences(MODE_PRIVATE).edit().putInt("buffer", index).apply();
+            bufferSpinner.setSelection(index);
+        }
+    }
+
+    private void stopForNewPairing() {
+        if (!"Detenido".equals(AudioService.mode)) {
+            stopService(new Intent(this, AudioService.class));
+        }
+        audioRequested = false;
+        audioHandler.removeCallbacksAndMessages(null);
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQUEST_P2P && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == REQUEST_P2P && checkSelfPermission(p2pPermission()) == PackageManager.PERMISSION_GRANTED) {
             startP2p();
         } else if (requestCode == REQUEST_P2P) {
-            setP2pStatus("Concede el permiso «Dispositivos cercanos» para usar P2P.");
+            String message = "Concede el permiso de Wi-Fi a ReExAudio y vuelve a intentar.";
+            if (DirectWifi.credentials != null) DirectWifi.status = message;
+            setP2pStatus(message);
         } else if (requestCode == REQUEST_RECORD && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             begin(pendingAction);
         } else if (requestCode == REQUEST_RECORD) {
@@ -415,32 +703,58 @@ public class MainActivity extends Activity {
             audioHandler.removeCallbacksAndMessages(null);
             updateStatus();
             if (audioRequested) audioHandler.postDelayed(this::refreshAudioStatus, 700);
+            if (DirectWifi.credentials != null) {
+                p2pHandler.removeCallbacks(directRefresh);
+                refreshDirectWifi();
+            }
         }
     }
 
     @Override protected void onPause() {
         audioHandler.removeCallbacksAndMessages(null);
+        p2pHandler.removeCallbacks(directRefresh);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        ++p2pGeneration;
-        p2pHandler.removeCallbacksAndMessages(null);
+        stopP2pListener();
         if (p2pChannel != null) p2pChannel.close();
-        ServerSocket server = p2pServer;
-        p2pServer = null;
-        if (server != null) try { server.close(); } catch (IOException ignored) {}
         super.onDestroy();
     }
 
+    private void stopP2pListener() {
+        ++p2pGeneration;
+        p2pHandler.removeCallbacksAndMessages(null);
+        ServerSocket server = p2pServer;
+        p2pServer = null;
+        if (server != null) try { server.close(); } catch (IOException ignored) {}
+    }
+
+    private final Runnable directRefresh = this::refreshDirectWifi;
+
+    private void refreshDirectWifi() {
+        if (DirectWifi.credentials == null) return;
+        pairing = DirectWifi.pairing();
+        updateStatus();
+        p2pHandler.postDelayed(directRefresh, 750);
+    }
+
     private void startP2p() {
-        if (!P2pPairing.isValid(p2pToken, p2pPeer)) {
+        boolean windowsDirect = DirectWifi.credentials != null;
+        if (!windowsDirect && !P2pPairing.isValid(p2pToken, p2pPeer)) {
             setP2pStatus("Escanea el QR del PC actualizado para conectar.");
             return;
         }
         String permission = p2pPermission();
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{permission}, REQUEST_P2P);
+            requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{permission}
+                    : new String[]{Manifest.permission.ACCESS_COARSE_LOCATION, permission}, REQUEST_P2P);
+            return;
+        }
+        if (windowsDirect) {
+            DirectWifi.connect(this);
+            p2pHandler.removeCallbacks(directRefresh);
+            refreshDirectWifi();
             return;
         }
         pairing = "";

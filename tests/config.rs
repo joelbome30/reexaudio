@@ -22,16 +22,20 @@ fn saves_new_and_existing_config() {
 
     config.volume = 120;
     config.microphone = "USB microphone".into();
+    config.theme = Some(2);
     state.save(&config).unwrap();
     let saved = state.config().unwrap();
     assert_eq!(saved.volume, 120);
     assert_eq!(saved.microphone, "USB microphone");
+    assert_eq!(saved.theme, Some(2));
 }
 
 #[test]
-fn older_config_keeps_using_default_microphone() {
-    let cfg: Config = serde_json::from_str(r#"{"volume":80}"#).unwrap();
+fn older_config_keeps_existing_theme_preference_and_default_microphone() {
+    let cfg: Config = serde_json::from_str(r#"{"volume":80,"dark":false}"#).unwrap();
     assert!(cfg.microphone.is_empty());
+    assert_eq!(cfg.theme, None);
+    assert!(!cfg.dark);
 }
 
 #[test]

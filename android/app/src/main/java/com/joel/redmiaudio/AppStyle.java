@@ -2,6 +2,7 @@ package com.joel.redmiaudio;
 
 import android.app.Activity;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -14,21 +15,29 @@ import android.widget.TextView;
 final class AppStyle {
     final Activity activity;
     final boolean dark;
+    final int themeIndex;
     final int accentIndex;
     final int background, surface, text, muted, primary, onPrimary, container, onContainer;
 
     AppStyle(Activity activity) {
         this.activity = activity;
-        dark = activity.getSharedPreferences("appearance", 0).getBoolean("dark", true);
-        accentIndex = Math.max(0, Math.min(2, activity.getSharedPreferences("appearance", 0).getInt("accent", 0)));
-        background = dark ? 0xff111318 : 0xfff9f9ff;
-        surface = dark ? 0xff1d2026 : 0xffeeedf4;
+        android.content.SharedPreferences appearance = activity.getSharedPreferences("appearance", 0);
+        int legacy = appearance.getBoolean("dark", true) ? 1 : 0;
+        themeIndex = Math.max(0, Math.min(3, appearance.getInt("theme", legacy)));
+        boolean systemDark = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        dark = themeIndex == 3 ? systemDark : themeIndex != 0;
+        boolean amoled = themeIndex == 2;
+        accentIndex = Math.max(0, Math.min(3, activity.getSharedPreferences("appearance", 0).getInt("accent", 0)));
+        background = amoled ? 0xff000000 : dark ? 0xff111318 : 0xfff9f9ff;
+        surface = amoled ? 0xff141418 : dark ? 0xff1d2026 : 0xffeeedf4;
         text = dark ? 0xffe3e2e9 : 0xff1b1b21;
         muted = dark ? 0xffc4c6d0 : 0xff44474f;
         int[][] colors = {
                 {0xffadc6ff, 0xff002e69, 0xff284777, 0xffd8e2ff, 0xff445e91, 0xffd8e2ff, 0xff001a41},
                 {0xffa8d5a2, 0xff12380f, 0xff2b5127, 0xffc3efbc, 0xff416b39, 0xffc3efbc, 0xff002200},
-                {0xffd2bcff, 0xff381e72, 0xff4f378b, 0xffeaddff, 0xff6750a4, 0xffeaddff, 0xff21005d}
+                {0xffd2bcff, 0xff381e72, 0xff4f378b, 0xffeaddff, 0xff6750a4, 0xffeaddff, 0xff21005d},
+                {0xffffb4a5, 0xff571f17, 0xff703229, 0xffffdad1, 0xff92483a, 0xffffdad1, 0xff3c0d06}
         };
         int[] color = colors[accentIndex];
         primary = dark ? color[0] : color[4];
@@ -117,5 +126,16 @@ final class AppStyle {
         params.topMargin = dp(10);
         parent.addView(button, params);
         return button;
+    }
+
+    void connected(Button button, boolean selected, boolean first, boolean last) {
+        int outer = dp(20), inside = dp(6);
+        GradientDrawable base = shape(selected ? primary : container, 0);
+        base.setCornerRadii(new float[]{first ? outer : inside, first ? outer : inside,
+                last ? outer : inside, last ? outer : inside, last ? outer : inside,
+                last ? outer : inside, first ? outer : inside, first ? outer : inside});
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x33ffffff : 0x22000000),
+                base, null));
+        button.setSelected(selected);
     }
 }

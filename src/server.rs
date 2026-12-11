@@ -21,6 +21,8 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
+#[cfg(all(windows, feature = "desktop"))]
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 #[cfg(target_os = "linux")]
 use tokio::{
@@ -35,6 +37,43 @@ use tokio_util::{io::ReaderStream, sync::CancellationToken, task::TaskTracker};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const PEER_TIMEOUT: Duration = Duration::from_secs(35);
+
+#[cfg(all(windows, feature = "desktop"))]
+static DESKTOP_SENDERS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(windows, feature = "desktop"))]
+static DESKTOP_PEAK: AtomicU16 = AtomicU16::new(0);
+
+#[cfg(all(windows, feature = "desktop"))]
+struct DesktopSender;
+
+#[cfg(all(windows, feature = "desktop"))]
+impl DesktopSender {
+    fn new() -> Self {
+        DESKTOP_SENDERS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+#[cfg(all(windows, feature = "desktop"))]
+impl Drop for DesktopSender {
+    fn drop(&mut self) {
+        DESKTOP_SENDERS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(all(windows, feature = "desktop"))]
+pub(crate) fn desktop_audio_level() -> (bool, f32) {
+    let active = DESKTOP_SENDERS.load(Ordering::Relaxed) > 0;
+    let peak = DESKTOP_PEAK.swap(0, Ordering::Relaxed);
+    (
+        active,
+        if active {
+            f32::from(peak) / 32_768.0
+        } else {
+            0.0
+        },
+    )
+}
 const MAX_MESSAGE: usize = 262_144;
 #[derive(Clone)]
 pub struct Server {
@@ -358,6 +397,8 @@ async fn stream_windows(
     } else {
         None
     };
+    #[cfg(feature = "desktop")]
+    let _desktop_sender = (direction == "listen").then(DesktopSender::new);
     let playback = if listening {
         None
     } else {
@@ -406,8 +447,16 @@ async fn stream_windows(
                     pending.extend_from_slice(&data);
                     while pending.len() >= chunk_size {
                         let chunk: Vec<u8> = pending.drain(..chunk_size).collect();
+                        #[cfg(feature = "desktop")]
+                        let peak = (direction == "listen").then(|| {
+                            chunk.as_chunks::<2>().0.iter().map(|sample| i16::from_le_bytes(*sample).unsigned_abs()).max().unwrap_or(0)
+                        });
                         timeout(WRITE_TIMEOUT, socket.send(Message::Binary(chunk.into()))).await
                             .context("El celular no recibe audio a tiempo")??;
+                        #[cfg(feature = "desktop")]
+                        if let Some(peak) = peak {
+                            DESKTOP_PEAK.fetch_max(peak, Ordering::Relaxed);
+                        }
                     }
                 }
                 _ = heartbeat.tick() => {

@@ -125,10 +125,11 @@ fn mute_worker(stop: mpsc::Receiver<()>, ready: mpsc::SyncSender<std::result::Re
             let _ = ready.send(Ok(()));
             let _ = stop.recv();
             // Respect a later user change to the endpoint's mute state.
-            if !was_muted && unsafe { volume.GetMute().is_ok_and(|mute| mute.as_bool()) } {
-                if let Err(error) = unsafe { volume.SetMute(false, ptr::null()) } {
-                    eprintln!("No se pudo restaurar el sonido del PC: {error}");
-                }
+            if !was_muted
+                && unsafe { volume.GetMute().is_ok_and(|mute| mute.as_bool()) }
+                && let Err(error) = unsafe { volume.SetMute(false, ptr::null()) }
+            {
+                eprintln!("No se pudo restaurar el sonido del PC: {error}");
             }
         }
         Err(error) => {

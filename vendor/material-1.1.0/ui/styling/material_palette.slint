@@ -169,5 +169,6 @@ export global MaterialPalette {
         },
     };
 
-    property <MaterialScheme> scheme: Palette.color_scheme == ColorScheme.dark ? root.schemes.dark : root.schemes.light;
+    in property <ColorScheme> color_scheme: Palette.color_scheme;
+    property <MaterialScheme> scheme: root.color_scheme == ColorScheme.dark ? root.schemes.dark : root.schemes.light;
 }

@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.ImageFormat;
+import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.*;
 import android.hardware.camera2.params.StreamConfigurationMap;
@@ -34,6 +36,8 @@ public class QrScannerActivity extends Activity implements TextureView.SurfaceTe
     private CameraCaptureSession capture;
     private ImageReader images;
     private Surface surface;
+    private Size previewSize;
+    private int sensorOrientation;
     private boolean opening;
     private volatile boolean resumed;
     private volatile int generation;
@@ -60,6 +64,7 @@ public class QrScannerActivity extends Activity implements TextureView.SurfaceTe
         frame.setClipToOutline(true);
         preview = new TextureView(this);
         preview.setSurfaceTextureListener(this);
+        preview.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> adjustPreview());
         frame.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         View guide = new View(this) {
             private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -148,15 +153,11 @@ public class QrScannerActivity extends Activity implements TextureView.SurfaceTe
                         .min(Comparator.comparingLong(s -> Math.abs((long)s.getWidth() * s.getHeight() - 640L * 480)))
                         .orElseThrow(() -> new IllegalStateException("No hay formato de cámara compatible"));
                 Integer orientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                boolean swap = orientation != null && orientation % 180 != 0;
-                float ratio = swap ? (float)size.getHeight() / size.getWidth()
-                        : (float)size.getWidth() / size.getHeight();
                 runOnUiThread(() -> {
                     if (!current(epoch)) return;
-                    int width = frame.getWidth(), height = frame.getHeight();
-                    int fittedWidth = Math.min(width, (int)(height * ratio));
-                    preview.setLayoutParams(new FrameLayout.LayoutParams(fittedWidth,
-                            (int)(fittedWidth / ratio), Gravity.CENTER));
+                    previewSize = size;
+                    sensorOrientation = orientation == null ? 0 : orientation;
+                    adjustPreview();
                 });
                 texture.setDefaultBufferSize(size.getWidth(), size.getHeight());
                 surface = new Surface(texture);
@@ -182,6 +183,32 @@ public class QrScannerActivity extends Activity implements TextureView.SurfaceTe
                 failure("No se pudo abrir la cámara. Vuelve a intentarlo.", epoch);
             }
         });
+    }
+
+    private void adjustPreview() {
+        int width = preview.getWidth(), height = preview.getHeight();
+        if (previewSize == null || preview.getDisplay() == null || width == 0 || height == 0) return;
+        int rotation = switch (preview.getDisplay().getRotation()) {
+            case Surface.ROTATION_90 -> 90;
+            case Surface.ROTATION_180 -> 180;
+            case Surface.ROTATION_270 -> 270;
+            default -> 0;
+        };
+        // TextureView applies the sensor rotation itself before stretching the frame.
+        boolean sensorSwapped = sensorOrientation % 180 != 0;
+        int bufferWidth = sensorSwapped ? previewSize.getHeight() : previewSize.getWidth();
+        int bufferHeight = sensorSwapped ? previewSize.getWidth() : previewSize.getHeight();
+        boolean displaySwapped = rotation % 180 != 0;
+        float scale = Math.max((float) width / (displaySwapped ? bufferHeight : bufferWidth),
+                (float) height / (displaySwapped ? bufferWidth : bufferHeight));
+        float x = width / 2f, y = height / 2f;
+        float halfWidth = bufferWidth * scale / 2f, halfHeight = bufferHeight * scale / 2f;
+        Matrix transform = new Matrix();
+        transform.setRectToRect(new RectF(0, 0, width, height),
+                new RectF(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight),
+                Matrix.ScaleToFit.FILL);
+        transform.postRotate(-rotation, x, y);
+        preview.setTransform(transform);
     }
 
     private void configure(int epoch, CameraCharacteristics info) {
@@ -261,7 +288,7 @@ public class QrScannerActivity extends Activity implements TextureView.SurfaceTe
     }
 
     @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) { startCamera(); }
-    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {}
+    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) { adjustPreview(); }
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
         generation++;
         cameraHandler.post(this::closeCamera);

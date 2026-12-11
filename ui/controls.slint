@@ -1,0 +1,274 @@
+import { MaterialPalette, MenuItem, ScrollView } from "@material";
+
+export component BrandMark inherits Rectangle {
+    border-radius: self.width * 0.28;
+    background: MaterialPalette.primary_container;
+    Image {
+        source: @image-url("../packaging/reexaudio.png");
+        width: parent.width * 0.82;
+        height: self.width;
+        image-fit: contain;
+        colorize: MaterialPalette.on_primary_container;
+    }
+}
+
+export component NavTab inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> selected;
+    in property <bool> compact;
+    callback clicked();
+    height: 42px;
+    min-width: 42px;
+    border-radius: 14px;
+    background: selected ? MaterialPalette.primary_container
+        : hit.has-hover ? MaterialPalette.surface_container_high : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: MaterialPalette.primary;
+    animate background { duration: 155ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    HorizontalLayout {
+        alignment: root.compact ? center : start;
+        spacing: root.compact ? 0px : 10px;
+        padding-left: root.compact ? 0px : 12px;
+        padding-right: root.compact ? 0px : 11px;
+        VerticalLayout {
+            width: 18px;
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 18px;
+                height: 18px;
+                colorize: root.selected ? MaterialPalette.on_primary_container : MaterialPalette.on_surface_variant;
+            }
+        }
+        if !root.compact : Text {
+            text: root.label;
+            color: root.selected ? MaterialPalette.on_primary_container : MaterialPalette.on_surface_variant;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: root.selected ? 650 : 500;
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+export component Selector inherits Rectangle {
+    in property <string> label;
+    in property <[MenuItem]> items;
+    in property <bool> enabled: true;
+    in-out property <int> current-index: -1;
+    callback selected(int);
+    property <int> cursor: -1;
+    property <string> value: current-index >= 0 && current-index < items.length
+        ? items[current-index].text : "Sin opciones";
+    height: 46px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: trigger.has-focus ? MaterialPalette.primary : MaterialPalette.outline_variant;
+    background: hit.has-hover && hit.enabled ? MaterialPalette.surface_container_highest
+        : MaterialPalette.surface_container_high;
+    animate background, border-color { duration: 130ms; easing: ease-out; }
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: value;
+    accessible-enabled: enabled && items.length > 0;
+    accessible-expandable: true;
+    accessible-action-expand => { root.open(); }
+    forward-focus: trigger;
+    function open() {
+        if root.enabled && root.items.length > 0 {
+            root.cursor = max(0, root.current-index);
+            menu.show();
+        }
+    }
+    function pick(i: int) {
+        if i >= 0 && i < root.items.length && root.items[i].enabled {
+            root.current-index = i;
+            menu.close();
+            root.selected(i);
+            trigger.focus();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            text: root.value;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 14px;
+            color: root.enabled ? MaterialPalette.on_surface : MaterialPalette.on_surface_variant;
+        }
+        VerticalLayout {
+            width: 19px;
+            alignment: center;
+            Image {
+                source: @image-url("icons/chevron.svg");
+                width: 19px;
+                height: 19px;
+                colorize: MaterialPalette.on_surface_variant;
+            }
+        }
+    }
+    trigger := FocusScope {
+        enabled: root.enabled && root.items.length > 0;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.open();
+                return accept;
+            }
+            reject
+        }
+    }
+    hit := TouchArea {
+        enabled: root.enabled && root.items.length > 0;
+        mouse-cursor: pointer;
+        clicked => { trigger.focus(); root.open(); }
+    }
+    menu := PopupWindow {
+        x: 0px;
+        y: root.height + 5px;
+        width: root.width;
+        height: min(6, root.items.length) * 40px + 12px;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-focus;
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            clip: true;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: MaterialPalette.outline_variant;
+            background: MaterialPalette.surface_container_high;
+            choices := ScrollView {
+                width: 100%;
+                height: 100%;
+                horizontal-scrollbar-policy: always-off;
+                content-height: root.items.length * 40px + 12px;
+                content-width: self.visible-width;
+                init => { self.content-y = -max(0px, (root.cursor - 5) * 40px); }
+                VerticalLayout {
+                    width: choices.content-width;
+                    padding: 6px;
+                    for item[i] in root.items : Rectangle {
+                        height: 40px;
+                        border-radius: 9px;
+                        background: i == root.cursor || row.has-hover ? MaterialPalette.primary_container : transparent;
+                        animate background { duration: 100ms; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: item.text;
+                                color: i == root.cursor || row.has-hover ? MaterialPalette.on_primary_container : MaterialPalette.on_surface;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                width: 18px;
+                                alignment: center;
+                                Image {
+                                    source: @image-url("icons/check.svg");
+                                    width: 18px;
+                                    height: 18px;
+                                    opacity: i == root.current-index ? 1 : 0;
+                                    colorize: i == root.cursor || row.has-hover ? MaterialPalette.on_primary_container : MaterialPalette.primary;
+                                }
+                            }
+                        }
+                        row := TouchArea { enabled: item.enabled; mouse-cursor: pointer; clicked => { root.pick(i); } }
+                    }
+                }
+            }
+            menu-focus := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Escape { menu.close(); trigger.focus(); return accept; }
+                    if event.text == Key.Return || event.text == " " { root.pick(root.cursor); return accept; }
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                        root.cursor = clamp(root.cursor + (event.text == Key.UpArrow ? -1 : 1), 0, root.items.length - 1);
+                        choices.content-y = clamp(choices.content-y, -max(0px, root.cursor * 40px), -max(0px, (root.cursor - 5) * 40px));
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+}
+
+export component ToneChoice inherits Rectangle {
+    in property <string> label;
+    in property <color> sample;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 46px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: selected || focus.has-focus ? MaterialPalette.primary : MaterialPalette.outline_variant;
+    background: selected ? MaterialPalette.primary_container
+        : hit.has-hover && enabled ? MaterialPalette.surface_container_high : transparent;
+    animate background, border-color { duration: 145ms; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
+    HorizontalLayout {
+        spacing: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        VerticalLayout {
+            width: 14px;
+            alignment: center;
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.sample; }
+        }
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            color: root.selected ? MaterialPalette.on_primary_container : MaterialPalette.on_surface;
+        }
+        VerticalLayout {
+            width: 16px;
+            alignment: center;
+            Image {
+                source: @image-url("icons/check.svg");
+                height: 16px;
+                width: 16px;
+                opacity: root.selected ? 1 : 0;
+                colorize: MaterialPalette.on_primary_container;
+                animate opacity { duration: 145ms; }
+            }
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
